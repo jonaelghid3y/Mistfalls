@@ -14,9 +14,19 @@ import { autoRig, type RigSpec } from './autoRig'
 import type { AnimInput } from './procAnim'
 import { ClipAnimator } from './clipAnimator'
 import { weaponTips } from './weaponState'
+import { buildProceduralKatana } from './proceduralKatana'
 
 export interface WeaponDef {
-  url: string
+  /** glb with the weapon; leave out for the code-built placeholder katana. */
+  url?: string
+  /** Build the weapon in code (proceduralKatana) instead of loading `url`. */
+  procedural?: boolean
+  /** Scabbard mouth in model units (top centre, where the guard rests). */
+  mouth?: [number, number, number]
+  /** Offset that slides the sword into the scabbard (model units). */
+  slide?: [number, number, number]
+  /** Extra scabbard scale per axis (the glb's scabbard had to be fattened). */
+  sheathScale?: [number, number, number]
   node: string
   /** Grip point in the weapon model's own units (handle centre). */
   grip: [number, number, number]
@@ -54,6 +64,8 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
   const animGltf = useModel(ANIM_URL)
   const root = useRef<Group>(null)
 
+  const weaponScene = useMemo(() => (weapon?.procedural ? buildProceduralKatana() : weaponGltf.scene), [weapon, weaponGltf])
+
   const built = useMemo(() => {
     let src: Mesh | null = null
     gltf.scene.traverse((o) => {
@@ -78,7 +90,7 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
     const tip = new Object3D()
     const base = new Object3D()
     if (weapon) {
-      const node = weaponGltf.scene.getObjectByName(weapon.node)
+      const node = weaponScene.getObjectByName(weapon.node)
       if (node) {
         const holder = new Group()
         holder.name = 'weaponHolder'
@@ -114,10 +126,10 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
 
         // scabbard across the back, hilt up over the right shoulder; the blade rests inside it
         // (in the glb, 'sheath_wrap' is the wooden scabbard body and 'sheath' its fittings)
-        const parts = ['sheath_wrap', 'sheath'].map((n) => weaponGltf.scene.getObjectByName(n)).filter((o) => !!o)
+        const parts = ['sheath_wrap', 'sheath'].map((n) => weaponScene.getObjectByName(n)).filter((o) => !!o)
         if (parts.length) {
           const k = weapon.scale / height
-          const mouth = new Vector3(0.108, 0.7, 0) // top centre of the scabbard (glb scene space)
+          const mouth = new Vector3(...(weapon.mouth ?? [0.108, 0.7, 0])) // top centre of the scabbard
           const shInner = new Group()
           for (const p of parts) {
             const c = p.clone(true)
@@ -129,7 +141,8 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
           shInner.position.copy(mouth).multiplyScalar(-1)
           const shScaled = new Group()
           // a chunkier scabbard than the glb's: it has to swallow the curved blade
-          shScaled.scale.set(k * 1.3, k, k * 2.0)
+          const ss = weapon.sheathScale ?? [1.3, 1, 2.0]
+          shScaled.scale.set(k * ss[0], k * ss[1], k * ss[2])
           shScaled.add(shInner)
           hip.add(shScaled)
           hip.name = 'scabbard'
@@ -139,13 +152,13 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
           hip.rotation.set(-0.22, 0, 0.85, 'XYZ')
           rigged.bones.chest.add(hip)
           // the sword sits beside the scabbard in the glb: slide it in, guard at the mouth
-          const slide = new Vector3(0.118, 0.1, -0.021)
+          const slide = new Vector3(...(weapon.slide ?? [0.118, 0.1, -0.021]))
           sheathedAt.set(...weapon.grip).add(slide).sub(mouth).multiplyScalar(k)
         }
       }
     }
     return { rigged, animator, blade, tip, base, sword, hip, sheathedAt, holder: blade, bladeHidden }
-  }, [gltf, weaponGltf, animGltf, rig, weapon, url, height])
+  }, [gltf, weaponScene, animGltf, rig, weapon, url, height])
 
   const tune = useControls(
     'Weapon grip',
@@ -165,7 +178,9 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
     const d = draw.current
     if (d.drawn === on || !built.sword || !built.holder) return
     d.drawn = on
-    built.bladeHidden.value = on ? 0 : 1
+    // the glb's straight scabbard can't hold its curved blade, so that one hides it; the
+    // code-built katana fits its scabbard
+    built.bladeHidden.value = on || weapon?.procedural ? 0 : 1
     if (on) {
       built.holder.add(built.sword)
       built.sword.position.set(0, 0, 0)

@@ -23,12 +23,16 @@ interface Wave {
   dirZ: number
   dist: number
   hit: Set<string>
+  /** Houses cut by this wave (capped: splitting is heavy). */
+  splits: number
   alive: boolean
   group: Group
   mat: ShaderMaterial
 }
 
 const MAX = 3
+/** Houses one wave may cut (each cut house costs a second copy of its meshes). */
+const MAX_SPLITS = 2
 /** Band thickness of the crescent in metres. */
 const BAND = 1.1
 
@@ -81,7 +85,7 @@ export function SunderWaves() {
         g.add(m)
       }
       g.visible = false
-      return { origin: new Vector3(), dirX: 0, dirZ: 1, dist: 0, hit: new Set<string>(), alive: false, group: g, mat }
+      return { origin: new Vector3(), dirX: 0, dirZ: 1, dist: 0, hit: new Set<string>(), splits: 0, alive: false, group: g, mat }
     })
   }, [half])
 
@@ -94,6 +98,7 @@ export function SunderWaves() {
         w.dirZ = e.dirZ
         w.dist = 0.6
         w.hit.clear()
+        w.splits = 0
         w.alive = true
         w.group.visible = true
       }),
@@ -140,12 +145,15 @@ export function SunderWaves() {
         })
         sfx.hit(h.material, true)
       }
-      // houses: the walls are cut once the rim reaches the middle of the house
+      // houses: the walls are cut once the rim reaches the middle of the house. The rim grows
+      // outward, so the first ones reached are the nearest; at most MAX_SPLITS per wave.
       for (const s of splittables.values()) {
+        if (w.splits >= MAX_SPLITS) break
         if (!s.intact() || w.hit.has(s.id)) continue
         const d = inFan(s.x, s.z, s.radius * 0.6)
         if (d < 0 || d > w.dist) continue
         w.hit.add(s.id)
+        w.splits++
         s.split('horizontal', w.origin.x, w.origin.z, w.dirX, w.dirZ, S.tilt)
         events.emit('structureSplit', { id: s.id, position: { x: s.x, y: 0, z: s.z } })
         addTrauma(0.15)

@@ -21,7 +21,7 @@ export function AnimLab() {
   const n = Number(P.get('n') ?? 6)
   const seq = P.get('seq')
   const v = WANDERER.visual
-  if (P.has('kat') && v.kind === 'autorig' && v.weapon) return <KatanaView url={v.weapon.url} />
+  if (P.has('kat') && v.kind === 'autorig' && v.weapon?.url) return <KatanaView url={v.weapon.url} />
   return (
     <>
       <color attach="background" args={['#2b2833']} />

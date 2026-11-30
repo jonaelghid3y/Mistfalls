@@ -8,6 +8,7 @@ import type { RigSpec } from './autoRig'
 import type { WeaponDef } from './CharacterModel'
 import { WANDERER_RIG } from './rigSpecs'
 import { pub } from '../core/paths'
+import { PROC_KATANA } from './proceduralKatana'
 
 export type CharacterVisual =
   | { kind: 'placeholder'; color: string }
@@ -29,11 +30,15 @@ export interface CharacterDef {
 export const ANIM_URL = pub('/assets/anims/kaykit_humanoid.glb')
 
 export const KATANA: WeaponDef = {
-  url: pub('/assets/models/props/weapon_katana.glb'),
+  // placeholder built in code until the final sword arrives (old glb: weapon_katana.glb)
+  procedural: true,
   node: 'sword',
-  grip: [0.005, 0.79, 0.01],
-  tip: [-0.05, 0.01, 0],
-  base: [-0.01, 0.6, 0],
+  grip: PROC_KATANA.grip,
+  tip: PROC_KATANA.tip,
+  base: PROC_KATANA.base,
+  mouth: PROC_KATANA.mouth,
+  slide: [0, 0, 0],
+  sheathScale: [1, 1, 1],
   scale: 0.95,
   rotation: [-0.35, Math.PI, 0],
 }

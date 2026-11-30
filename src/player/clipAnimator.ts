@@ -43,8 +43,8 @@ const CLIPS = {
 }
 /** Metres travelled per run cycle at our scale: drives clip speed so feet don't slide. */
 // long, driving strides: an athlete, not a toddler
-const RUN_STRIDE = 1.3
-const SPRINT_STRIDE = 2.1
+const RUN_STRIDE = 1.6
+const SPRINT_STRIDE = 2.6
 
 /** Sprint: the ninja run. Body pitched forward, both arms swept straight back. */
 const NINJA_ARMS: Partial<Record<Channel, number>> = {
@@ -227,10 +227,21 @@ export class ClipAnimator {
     if (runAct && bodyW > 0.01) {
       const p = (runAct.time / runAct.getClip().duration) * Math.PI * 2
       const s1 = Math.sin(p)
+      // the chibi's legs are short stubs under the coat: amplify the clip's leg swing so the
+      // whole leg drives (thigh reach, knee fold) instead of only the feet paddling
+      const legK = 1 + (0.45 + 0.2 * this.sprintW) * bodyW
+      for (const b of ['thigh.L', 'thigh.R'] as const) this.amp(b, legK)
+      for (const b of ['shin.L', 'shin.R'] as const) this.amp(b, 1 + 0.4 * bodyW)
+      // knee lift on the swing leg: the leg moving forward folds high
+      const c1 = Math.cos(p)
+      this.mulLocal('thigh.L', -Math.max(0, c1) * 0.12 * bodyW, 0, 0)
+      this.mulLocal('shin.L', Math.max(0, c1) * 0.45 * bodyW, 0, 0)
+      this.mulLocal('thigh.R', -Math.max(0, -c1) * 0.12 * bodyW, 0, 0)
+      this.mulLocal('shin.R', Math.max(0, -c1) * 0.45 * bodyW, 0, 0)
       const pitch = (0.14 + 0.26 * this.sprintW) * bodyW
       this.mulLocal('spine', pitch, 0, 0)
       this.mulLocal('chest', 0.06 * bodyW, s1 * 0.14 * bodyW, 0) // shoulders drive against the legs
-      this.mulLocal('hips', 0, -s1 * 0.1 * bodyW, 0)
+      this.mulLocal('hips', 0, -s1 * 0.16 * bodyW, s1 * 0.04 * bodyW) // pelvis turns into each stride
       this.mulLocal('head', -pitch * 0.8, -s1 * 0.1 * bodyW, 0) // eyes stay level on the road
       lowY = -(0.025 + 0.02 * this.sprintW) * bodyW
       const ninja = this.sprintW * bodyW
@@ -321,6 +332,12 @@ export class ClipAnimator {
 
   private act(name: string) {
     return this.actions.get(name)
+  }
+
+  /** Scale a bone's current local rotation away from rest (k > 1 exaggerates). */
+  private amp(b: BoneName, k: number) {
+    const q = this.bones[b].quaternion
+    q.copy(this.q.identity().slerp(q, k))
   }
 
   private mulLocal(b: BoneName, x: number, y: number, z: number) {
