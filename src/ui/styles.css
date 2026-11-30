@@ -1,0 +1,214 @@
+:root {
+  --ink: #e9e2ff;
+  --ink-dim: #a99fc9;
+  --night: #120e1c;
+  --amber: #ffb35c;
+  --font-title: 'Creepster', 'Georgia', serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--night);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+canvas {
+  display: block;
+}
+.loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: radial-gradient(ellipse at 50% 60%, #2a1f44 0%, var(--night) 70%);
+  transition: opacity 0.8s ease;
+  z-index: 20;
+}
+.loading--done {
+  opacity: 0;
+  pointer-events: none;
+}
+.loading__title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: clamp(48px, 10vw, 120px);
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  text-shadow: 0 0 30px rgba(170, 140, 255, 0.45);
+}
+.loading__bar {
+  width: min(360px, 70vw);
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.loading__fill {
+  height: 100%;
+  background: var(--amber);
+  transform-origin: left;
+  transition: transform 0.2s ease;
+}
+.loading__meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.loading__error {
+  margin: 0;
+  font-size: 13px;
+  color: #ff8a8a;
+}
+.debug-hud {
+  position: fixed;
+  bottom: 12px;
+  left: 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+  background: rgba(10, 8, 18, 0.7);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 55%, rgba(30, 22, 50, 0.35) 0%, rgba(10, 8, 18, 0.75) 75%);
+  cursor: pointer;
+  z-index: 15;
+}
+.overlay__card {
+  text-align: center;
+  user-select: none;
+}
+.overlay__title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: clamp(48px, 9vw, 110px);
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 30px rgba(170, 140, 255, 0.45);
+}
+.overlay__cta {
+  margin: 8px 0 28px;
+  font-size: 18px;
+  color: var(--amber);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+.overlay__controls {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 8px 16px;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+.overlay__controls li {
+  display: contents;
+}
+.overlay__controls kbd {
+  justify-self: end;
+  font-family: var(--font-body);
+  font-weight: 600;
+  color: var(--ink);
+  padding: 2px 8px;
+  border: 1px solid rgba(233, 226, 255, 0.25);
+  border-radius: 4px;
+}
+.overlay__controls span {
+  justify-self: start;
+}
+.overlay__note {
+  margin-top: 28px;
+  font-size: 12px;
+  color: rgba(169, 159, 201, 0.6);
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* ---- skill slots (Q / E / R) ---- */
+.skillbar {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 5;
+}
+.skill {
+  --cd: 0;
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  background: rgba(20, 16, 30, 0.72);
+  border: 1px solid rgba(190, 170, 255, 0.25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #d9d2f0;
+  font: 600 11px/1 system-ui, sans-serif;
+  overflow: hidden;
+}
+.skill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 3, 10, 0.7);
+  transform-origin: bottom;
+  transform: scaleY(var(--cd));
+}
+.skill kbd {
+  font: 700 16px/1 system-ui, sans-serif;
+  color: #fff;
+}
+.skill--ready {
+  border-color: rgba(200, 180, 255, 0.7);
+  box-shadow: 0 0 14px rgba(160, 130, 255, 0.35);
+}
+
+/* ---- cinematic screen effects ---- */
+.sfx-flash,
+.sfx-invert,
+.sfx-dark {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 4;
+}
+.sfx-flash {
+  background: #fff;
+}
+.sfx-invert {
+  background: #fff;
+  mix-blend-mode: difference;
+}
+.sfx-dark {
+  background: radial-gradient(ellipse at 50% 60%, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.92) 75%);
+}
