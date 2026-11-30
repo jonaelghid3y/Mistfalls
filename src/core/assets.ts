@@ -9,7 +9,7 @@
  * See docs/03-teknisk-arkitektur.md §5 and docs/01-designdokument.md §11 (one loading screen).
  */
 import { Cache } from 'three'
-import { pub } from './paths'
+import { decodeWrappedGlb, pub, WRAPPED_GLB } from './paths'
 
 export type AssetKind = 'model' | 'texture' | 'hdri' | 'audio' | 'data' | 'other'
 
@@ -130,11 +130,14 @@ export async function preloadAll(
       const entry = entries[next++]!
       progress.current = entry.url
       try {
-        const buf = await fetchWithProgress(pub(entry.url), (d) => {
+        const wrapped = WRAPPED_GLB && entry.url.endsWith('.glb')
+        let buf = await fetchWithProgress(pub(wrapped ? entry.url + '.json' : entry.url), (d) => {
           progress.loadedBytes += d
           emit()
         })
-        if (cacheable(entry)) Cache.add(pub(entry.url), buf)
+        if (wrapped) buf = decodeWrappedGlb(new TextDecoder().decode(buf))
+        // FileLoader (glTF, KTX2, EXR) looks files up under a 'file:' key
+        if (cacheable(entry)) Cache.add(`file:${pub(entry.url)}`, buf)
       } catch (err) {
         console.error(err)
         failed.push(entry.url)

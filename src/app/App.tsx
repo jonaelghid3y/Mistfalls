@@ -24,7 +24,8 @@ import { SwordTrail } from '../vfx/SwordTrail'
 const PARAMS = new URLSearchParams(window.location.search)
 /** Dev aid: `?spawn=x,z` starts the player elsewhere. */
 const SPAWN_OVERRIDE = PARAMS.get('spawn')?.split(',').map(Number) as [number, number] | undefined
-const LEVEL = new URLSearchParams(window.location.search).get('level') === 'test' ? 'test' : 'village'
+const LEVEL =
+  new URLSearchParams(window.location.search).get('level') === 'test' ? 'test' : 'village'
 import { LoadingScreen } from '../ui/LoadingScreen'
 import { DebugHud } from '../ui/DebugHud'
 import { PlayOverlay } from '../ui/PlayOverlay'
@@ -101,26 +102,39 @@ export function App() {
           gl.outputColorSpace = SRGBColorSpace
         }}
       >
-        <Suspense fallback={null}>
-          <Physics timeStep={FIXED_STEP} paused={phase !== 'playing'}>
-            <LoopDriver />
-            <Systems />
-            {LEVEL === 'test' ? <TestLevel /> : <Village />}
-            <Player
-              spawn={SPAWN_OVERRIDE ? [SPAWN_OVERRIDE[0], 0, SPAWN_OVERRIDE[1]] : LEVEL === 'test' ? [0, 0, 0] : VILLAGE_SPAWN}
-              spawnFacing={PARAMS.has('face') ? Number(PARAMS.get('face')) : undefined}
-            />
-            <FollowCamera />
-            <Particles />
-            <SwordTrail />
-            <DevCam />
-            {debug && <DebugCanvas />}
-          </Physics>
-          {LEVEL === 'village' && <PostFX />}
-        </Suspense>
+        {/* the world mounts once every file is preloaded, so models load from the cache */}
+        {phase !== 'loading' && (
+          <Suspense fallback={null}>
+            <Physics timeStep={FIXED_STEP} paused={phase !== 'playing'}>
+              <LoopDriver />
+              <Systems />
+              {LEVEL === 'test' ? <TestLevel /> : <Village />}
+              <Player
+                spawn={
+                  SPAWN_OVERRIDE
+                    ? [SPAWN_OVERRIDE[0], 0, SPAWN_OVERRIDE[1]]
+                    : LEVEL === 'test'
+                      ? [0, 0, 0]
+                      : VILLAGE_SPAWN
+                }
+                spawnFacing={PARAMS.has('face') ? Number(PARAMS.get('face')) : undefined}
+              />
+              <FollowCamera />
+              <Particles />
+              <SwordTrail />
+              <DevCam />
+              {debug && <DebugCanvas />}
+            </Physics>
+            {LEVEL === 'village' && <PostFX />}
+          </Suspense>
+        )}
       </Canvas>
       {/* useControls is used by gameplay for tuning; keep the panel hidden outside debug. */}
-      <Leva hidden={!debug || phase === 'playing'} collapsed={false} titleBar={{ title: 'Tuning' }} />
+      <Leva
+        hidden={!debug || phase === 'playing'}
+        collapsed={false}
+        titleBar={{ title: 'Tuning' }}
+      />
       {debug && phase === 'playing' && <DebugHud />}
       <PlayOverlay />
       <LoadingScreen />
