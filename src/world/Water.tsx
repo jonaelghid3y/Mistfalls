@@ -6,8 +6,8 @@
  */
 import { useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { BufferAttribute, BufferGeometry, CircleGeometry, Color, MeshStandardMaterial } from 'three'
-import { LANDMARKS, POND, RIVER, riverParams } from './level'
+import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial } from 'three'
+import { RIVER, riverParams } from './level'
 
 function riverGeometry() {
   const pos: number[] = []
@@ -57,28 +57,6 @@ function riverGeometry() {
   g.setIndex(idx)
   g.computeVertexNormals()
   g.computeBoundingSphere()
-  return g
-}
-
-function pondGeometry() {
-  const r = POND.hw + POND.bank
-  const g = new CircleGeometry(r, 40, 0, Math.PI * 2)
-  g.rotateX(-Math.PI / 2)
-  g.translate(LANDMARKS.pond[0], POND.surface, LANDMARKS.pond[1])
-  const p = g.getAttribute('position')
-  const flow = new Float32Array(p.count * 2)
-  const edge = new Float32Array(p.count)
-  for (let i = 0; i < p.count; i++) {
-    const dx = p.getX(i) - LANDMARKS.pond[0]
-    const dz = p.getZ(i) - LANDMARKS.pond[1]
-    const d = Math.hypot(dx, dz)
-    // the falls stir it from the north and it drains out to the south-east
-    flow[i * 2] = 0.15
-    flow[i * 2 + 1] = 0.25
-    edge[i] = d / POND.shore
-  }
-  g.setAttribute('aFlow', new BufferAttribute(flow, 2))
-  g.setAttribute('aEdge', new BufferAttribute(edge, 1))
   return g
 }
 
@@ -150,14 +128,13 @@ function waterMaterial() {
 }
 
 export function Water() {
-  const { river, pond, mat } = useMemo(() => ({ river: riverGeometry(), pond: pondGeometry(), mat: waterMaterial() }), [])
+  const { river, mat } = useMemo(() => ({ river: riverGeometry(), mat: waterMaterial() }), [])
   useFrame((_, dt) => {
     mat.uTime.value += Math.min(dt, 0.05)
   })
   return (
     <>
       <mesh geometry={river} material={mat.m} renderOrder={1} receiveShadow />
-      <mesh geometry={pond} material={mat.m} renderOrder={1} receiveShadow />
     </>
   )
 }

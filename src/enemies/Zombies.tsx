@@ -25,19 +25,15 @@ const SPAWNS: Array<[ZombieKind, number, number, number, boolean?]> = [
   ['boy', 4.2, -7.2, 3.4],
   ['boy', -2.4, 1.2, 3.1],
   ['knight', 0.4, -9.5, Math.PI],
-  // C: Kvarnbacken and the gardens
-  ['boy', -14, -8.2, 1.2],
-  ['boy', -19.5, -0.5, 1.6],
-  ['boy', -20.5, 6.5, 1.9],
-  // D: along the water on the far bank
-  ['knight', -44.2, -16.5, 0.2],
-  ['knight', -47.6, -32, 0],
-  // Kråkstigen
-  ['boy', -25, -36.6, -1.5],
+  // C: up the main street, a knight bars the way
+  ['knight', -1, -22, Math.PI],
+  ['boy', 3, -28, Math.PI],
+  ['boy', -3.5, -30, Math.PI],
   // Tornplatsen: the brute waits before the tower
   ['brute', 0, -47, 0],
   ['boy', -5, -47, 0.5],
   ['boy', 5.5, -42, -0.6],
+  ['knight', 6, -50, -0.4],
 ]
 
 export function Zombies() {

@@ -8,7 +8,7 @@ import { useFrame } from '@react-three/fiber'
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, ShaderMaterial } from 'three'
 import { CLEARINGS, TRAILS, rng, terrainHeight, walkDist } from './level'
 
-const COUNT = 260
+const COUNT = 180
 
 const PALETTE = ['#ffd27a', '#ffd27a', '#ffe6a6', '#c9a6ff', '#8fe6ff'].map((c) => new Color(c))
 

@@ -19,52 +19,45 @@ export interface StreetShape {
 }
 
 /** Ground mesh extents. Wider than the walkable area so the forest and fog fill the edge. */
-export const BOUNDS = { x0: -72, x1: 64, z0: -80, z1: 84 }
+export const BOUNDS = { x0: -40, x1: 36, z0: -76, z1: 70 }
 
 /** Old village slice: flat, open, everything already placed in it sits at y = 0. */
 export const VILLAGE_RECT = { x0: -12, x1: 15, z0: -26, z1: 24 }
 
 export const STREETS: StreetShape[] = [
   { path: [[0, 26], [0, 8], [0.5, -2], [0, -12], [0.5, -26], [0, -34]], width: 4.2 },
-  { path: [[2, -5], [10, -6.5], [22, -8]], width: 3.2 },
+  { path: [[2, -5], [10, -6.5], [13, -7]], width: 3.2 },
   { circle: [0, -4, 6.5] },
   // Tornplatsen: the square before the clock tower, where the brute waits
   { circle: [0, -45, 10.5] },
 ]
 
+/**
+ * One clear way through: the jetty, up Skogsstigen through the forest, past the little
+ * churchyard into the village, across the square and up the main street to the tower.
+ */
 export const TRAILS: StreetShape[] = [
   // Skogsstigen: from the jetty up through the forest to the south gate
-  { path: [[-12, 47], [-8, 43], [-4.5, 38.5], [-2, 34], [0, 29], [0, 25]], width: 3.4, kind: 'trail' },
-  // west out of the plaza, past the windmill, to Stenbron
-  { path: [[-6.5, -4.6], [-10.5, -6.4], [-15, -9.6], [-21, -10], [-26, -8.6], [-29, -8]], width: 3, kind: 'trail' },
-  // the far bank: Vattenfallsskogen, along the water north to the falls
-  { path: [[-40, -8.2], [-43, -12], [-44.5, -17], [-46.5, -23], [-48.4, -29.2], [-47, -37.8], [-48, -44]], width: 3.2, kind: 'trail' },
-  // Kråkstigen: back east through dead trees to the churchyard, over the creek
-  { path: [[-45, -45], [-41.5, -39.5], [-35.5, -37], [-29.8, -35.4], [-22, -37.6], [-15.5, -40.2], [-10, -42.5]], width: 2.6, kind: 'trail' },
-  // the gardens: a sneaky way from the south gate round the back to the windmill
-  { path: [[-2.5, 19.8], [-10, 19.8], [-15, 16], [-19.5, 10], [-21, 3], [-20, -4], [-18.5, -9.4]], width: 2.4, kind: 'trail' },
+  { path: [[-12, 47], [-8, 43], [-4.5, 38.5], [-2, 34], [0, 29], [0, 25]], width: 3.6, kind: 'trail' },
 ]
 
 export const CLEARINGS: Array<[number, number, number]> = [
   [-12, 48.5, 7.5], // Bryggan
   [4.6, 36.2, 4.2], // Lyktträdet
-  [-17, -3, 8], // Kvarnbacken
-  [-20, 9, 7], // the gardens
   [0, -44, 12.5], // Tornplatsen, the tower square
   [-6.6, 28.6, 4.8], // the little churchyard at the edge of the village
   [0, -55, 5], // before the clock tower
-  [-47, -50.5, 8], // the waterfall glade
-  [21, -8, 3.5], // end of the side street (Hantverkargränden comes later)
 ]
 
 /** Decks over water: walkable even though the river runs underneath. */
 export const JETTY = { x0: -14.6, x1: -12.4, z0: 50, z1: 57.8, top: 0.14 }
-export const BRIDGE = { x0: -41, x1: -28.5, z0: -9.6, z1: -6.6, top: 0.22, z: -8.1 }
+/** (Stenbron is gone with the west of the map; kept empty so nothing stands on it.) */
+export const BRIDGE = { x0: 1e4, x1: 1e4, z0: 1e4, z1: 1e4, top: 0.22, z: 1e4 }
 
 export const LANDMARKS = {
   windmill: [-16, -4] as XZ,
   tower: [0, -60] as XZ,
-  pond: [-48, -58.5, 5.5] as [number, number, number],
+  pond: [-480, -580, 5.5] as [number, number, number], // (the falls are gone with the west)
   waterfall: [-48, -65] as XZ,
   ruinedBridge: [-28.6, 30] as XZ,
   lanternTree: [6.6, 37.4] as XZ,
@@ -91,11 +84,10 @@ function chaikin(pts: XZ[], n: number): XZ[] {
   return p
 }
 
-/** Downstream from the pond under the falls, south past the village, east along the jetty. */
+/** The river along the south edge, past the jetty where you land. */
 export const RIVER: XZ[] = chaikin(
   [
-    [-47, -55], [-43.1, -51.1], [-36.5, -40.7], [-33.6, -29.2], [-35.5, -17.8], [-35.1, -8], [-34.6, 1.2],
-    [-32.7, 16.5], [-27.9, 31.7], [-24, 46], [-14, 57], [2, 59.5], [20, 59], [46, 58], [80, 57],
+    [-46, 30], [-34, 38], [-24, 46], [-14, 57], [2, 59.5], [20, 59], [46, 58], [80, 57],
   ],
   2,
 )

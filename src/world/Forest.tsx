@@ -3,10 +3,11 @@
  * wind sway and distance LOD, plus code-built boulders. Thick right at the path edges so the
  * boundary always looks like a reason, thinner further in where the fog takes over.
  *
- * The walls themselves are invisible boxes laid along the edge of the walkable field.
+ * The walls themselves are one smooth invisible curtain traced along the edge of the walkable
+ * field (marching squares), so you slide along them instead of catching on corners.
  */
 import { useFrame } from '@react-three/fiber'
-import { CuboidCollider, RigidBody } from '@react-three/rapier'
+import { RigidBody, TrimeshCollider } from '@react-three/rapier'
 import { useMemo } from 'react'
 import { useThree } from '@react-three/fiber'
 import {
@@ -135,7 +136,8 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
     // the far forest thins out (the fog covers it anyway)
     if (!edge && wd > 14 && r() < 0.45) return
     // purple weeping willows stand where you'll see them: by the paths and clearings
-    const kind = wd > 3.5 && wd < 12 && !edge && r() < 0.4 ? 'willow' : pick(x, z)
+    // (not around the jetty, where the camera starts: the opening view stays open)
+    const kind = wd > 4.5 && wd < 12 && !edge && Math.hypot(x + 13, z - 54) > 15 && r() < 0.32 ? 'willow' : pick(x, z)
     out.push({ kind, x, y: terrainHeight(x, z) - 0.25, z, rot: r() * Math.PI * 2, s: 0.8 + r() * 0.65 + (edge ? 0 : Math.min(0.35, wd * 0.02)) })
   }
   // a jittered grid fills the forest
@@ -266,12 +268,65 @@ function impostor(kind: Exclude<Kind, 'rock'>, heightUnits: number) {
   return { geo, mat }
 }
 
-let dataCache: { boxes: ReturnType<typeof edgeCells>['boxes']; trees: Placed[] } | undefined
+/**
+ * The edge of the walkable field as a smooth wall: marching squares on walkDist at 0.5 m,
+ * each contour segment becomes a 5 m tall quad of one trimesh. The old one-metre boxes made
+ * a staircase on every diagonal edge that the hero (and zombies) snagged on.
+ */
+function wallMesh() {
+  const C = 0.5
+  const nx = Math.round((BOUNDS.x1 - BOUNDS.x0) / C) + 1
+  const nz = Math.round((BOUNDS.z1 - BOUNDS.z0) / C) + 1
+  const v = new Float32Array(nx * nz)
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = walkDist(BOUNDS.x0 + i * C, BOUNDS.z0 + j * C)
+  const pos: number[] = []
+  const idx: number[] = []
+  const P = (i: number, j: number) => [BOUNDS.x0 + i * C, BOUNDS.z0 + j * C] as const
+  const cross = (i0: number, j0: number, i1: number, j1: number): [number, number] => {
+    const a = v[j0 * nx + i0]!
+    const b = v[j1 * nx + i1]!
+    const t = a / (a - b)
+    const [ax, az] = P(i0, j0)
+    const [bx, bz] = P(i1, j1)
+    return [ax + (bx - ax) * t, az + (bz - az) * t]
+  }
+  const seg = (p: [number, number], q: [number, number]) => {
+    const n = pos.length / 3
+    const ya = terrainHeight(p[0], p[1])
+    const yb = terrainHeight(q[0], q[1])
+    pos.push(p[0], ya - 1, p[1], q[0], yb - 1, q[1], q[0], yb + 4, q[1], p[0], ya + 4, p[1])
+    idx.push(n, n + 1, n + 2, n, n + 2, n + 3)
+  }
+  for (let j = 0; j < nz - 1; j++)
+    for (let i = 0; i < nx - 1; i++) {
+      // corners: 0 (i,j) 1 (i+1,j) 2 (i+1,j+1) 3 (i,j+1); inside = walkable
+      const k =
+        (v[j * nx + i]! < 0 ? 1 : 0) |
+        (v[j * nx + i + 1]! < 0 ? 2 : 0) |
+        (v[(j + 1) * nx + i + 1]! < 0 ? 4 : 0) |
+        (v[(j + 1) * nx + i]! < 0 ? 8 : 0)
+      if (k === 0 || k === 15) continue
+      const e = [
+        () => cross(i, j, i + 1, j),
+        () => cross(i + 1, j, i + 1, j + 1),
+        () => cross(i, j + 1, i + 1, j + 1),
+        () => cross(i, j, i, j + 1),
+      ]
+      const pairs: Record<number, number[][]> = {
+        1: [[0, 3]], 2: [[0, 1]], 3: [[1, 3]], 4: [[1, 2]], 5: [[0, 1], [2, 3]], 6: [[0, 2]], 7: [[2, 3]],
+        8: [[2, 3]], 9: [[0, 2]], 10: [[0, 3], [1, 2]], 11: [[1, 2]], 12: [[1, 3]], 13: [[0, 1]], 14: [[0, 3]],
+      }
+      for (const [a, b] of pairs[k]!) seg(e[a!]!(), e[b!]!())
+    }
+  return { pos: new Float32Array(pos), idx: new Uint32Array(idx) }
+}
+
+let dataCache: { walls: ReturnType<typeof wallMesh>; trees: Placed[] } | undefined
 /** Built once: React may render this many times before it commits (suspense retries). */
 function forestData() {
   if (!dataCache) {
-    const { boxes, wall, nx } = edgeCells()
-    dataCache = { boxes, trees: scatterTrees(wall, nx) }
+    const { wall, nx } = edgeCells()
+    dataCache = { walls: wallMesh(), trees: scatterTrees(wall, nx) }
     if (import.meta.env.DEV) Object.assign(window, { __forest: dataCache })
   }
   return dataCache
@@ -279,12 +334,10 @@ function forestData() {
 
 /** The invisible walls along the walkable edge (no suspense: they must exist from the start). */
 export function ForestWalls() {
-  const { boxes } = forestData()
+  const { walls } = forestData()
   return (
     <RigidBody type="fixed" colliders={false}>
-      {boxes.map((b, i) => (
-        <CuboidCollider key={i} args={[b.hx, 4, 0.5]} position={[b.x, 2, b.z]} collisionGroups={WALL_GROUPS} />
-      ))}
+      <TrimeshCollider args={[walls.pos, walls.idx]} collisionGroups={WALL_GROUPS} />
     </RigidBody>
   )
 }

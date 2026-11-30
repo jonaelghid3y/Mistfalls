@@ -63,7 +63,6 @@ function churchyard(): PropPlacement[] {
 }
 
 function magic(): PropPlacement[] {
-  const [px, pz] = LANDMARKS.pond
   const m = (name: string, x: number, z: number, rot: number, s = 1, solid = 0.6): PropPlacement => ({
     kit: KITS.magic,
     name,
@@ -73,13 +72,6 @@ function magic(): PropPlacement[] {
     solid,
   })
   return [
-    // the shrine where the key lies, at the pond's southern shore
-    m('shrine', px + 1.5, pz + 7.6, Math.PI, 1, 0.5),
-    m('mushrooms', px - 6.5, pz + 11, 0.8, 1.1, 0.4),
-    m('mushrooms', px + 7.8, pz + 4.5, 2.6, 0.9, 0.4),
-    m('crystal_a', px + 5.6, pz + 1.2, 0.3),
-    m('crystal_c', px - 6.2, pz + 2.6, 1.9, 1.2),
-    m('crystal_b', px - 1.5, pz + 13.5, 4.1),
     // and a few glinting at Bryggan, so the very first view has a little magic
     m('crystal_b', -7.6, 45.6, 0.7, 0.9),
     m('crystal_a', -17.4, 46.6, 2.2, 0.8),
