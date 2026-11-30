@@ -438,7 +438,18 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         })
         sfx.swing(true)
         if (h && h.alive()) {
-          hitTarget(h, { damage: B.damage, knockback: 4, lift: 0.3, heavy: true, hitStopMs: 60 }, from.x, from.z)
+          // a clear diagonal cut across the target, alternating direction each strike
+          h.position(tmp.tp)
+          const px = -Math.cos(s.facing) * 0.75
+          const pz = Math.sin(s.facing) * 0.75
+          const sd = s.blinkI % 2 ? 1 : -1
+          events.emit('slashLine', {
+            from: { x: tmp.tp.x + px * sd, y: tmp.tp.y + 0.55, z: tmp.tp.z + pz * sd },
+            to: { x: tmp.tp.x - px * sd, y: tmp.tp.y - 0.35, z: tmp.tp.z - pz * sd },
+            width: 0.45,
+            life: 0.4,
+          })
+          hitTarget(h, { damage: B.damage, knockback: 4, lift: 0.3, heavy: true, hitStopMs: 60, cut: s.blinkI === s.chain.length - 1 }, from.x, from.z)
           addTrauma(0.15)
         }
         s.blinkAnim = s.blinkI
@@ -816,7 +827,8 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       // each blink shows the follow-through of a slash, alternating sides
       const clip = ATTACKS[s.blinkAnim % 2 ? 'light2' : 'light1']
       an.attack = clip.id
-      an.attackT = clip.duration * Math.min(0.95, clip.hitEnd + (s.blinkT / SKILLS.blink.step) * 0.25)
+      // a full, readable swing through each strike: from just before the hit to the follow-through
+      an.attackT = clip.duration * Math.min(0.92, clip.hitStart - 0.06 + (s.blinkT / SKILLS.blink.step) * 0.55)
     }
     an.charge = s.mode === 'charge' ? Math.max(0.02, s.charge) : 0
     an.frozen = gameLoop.isFrozen(PLAYER_ID)

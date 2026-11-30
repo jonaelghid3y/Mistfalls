@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CapsuleCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier'
-import { Color, Group, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material } from 'three'
+import { Color, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material } from 'three'
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { useModel } from '../core/gltf'
 import { gameLoop } from '../core/loop'
@@ -23,6 +23,7 @@ import { ANIM_URL } from '../player/characterDef'
 import { playerState } from '../player/playerState'
 import { wrapAngle } from '../player/controller'
 import { burst } from '../vfx/particles'
+import { addTrauma } from '../camera/cameraState'
 import { ZombieAnimator, type ZombieAnimIn } from './zombieAnimator'
 import { partGeometry, prepareZombieGeometry } from './zombieMesh'
 import type { ZombieDef } from './zombieDefs'
@@ -30,6 +31,12 @@ import type { ZombieDef } from './zombieDefs'
 let counter = 0
 
 type Part = 'head' | 'armL' | 'armR'
+/** Dev aid: `?zrest` leaves the zombies in their rest pose (rig checks). */
+const ZOMBIE_REST = new URLSearchParams(window.location.search).has('zrest')
+
+/** Source weapon socket -> a blade running along -Y from the grip (see CharacterModel). */
+const SOCKET_FIX = new Quaternion().setFromEuler(new Euler(0, Math.PI, Math.PI))
+
 const PART_BONES: Record<Part, BoneName[]> = {
   head: ['head'],
   armL: ['foreArm.L', 'hand.L'],
@@ -73,10 +80,11 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     const raw = m.geometry.clone().applyMatrix4(m.matrixWorld)
     const { body: geo, prop } = prepareZombieGeometry(raw, def.prep)
     const rigged = autoRig(geo, mat, def.rig)
+    let swordHolder: Group | null = null
     const animator = new ZombieAnimator(skeletonClone(animGltf.scene), animGltf.animations, rigged.bones, rigged.rest, def.rig, def.style)
     if (prop) {
-      // the sword lay on the ground in the scene: stand it in the fist, blade trailing
-      // down and back so it drags behind on the street
+      // the sword lay on the ground in the scene: lay its blade along -Y from the grip (the
+      // same convention as the player's katana), then the clip's hand socket swings it
       const hj = rigged.rest['hand.R']
       const pos = prop.getAttribute('position')
       const idx = prop.getIndex()!.array
@@ -97,18 +105,24 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
           tip.copy(v)
         }
       }
-      const q = new Quaternion().setFromUnitVectors(tip.clone().sub(grip).normalize(), new Vector3(0, -0.6, -0.8).normalize())
+      const q = new Quaternion().setFromUnitVectors(tip.clone().sub(grip).normalize(), new Vector3(0, -1, 0))
       const pm = new Mesh(prop, mat)
       pm.castShadow = true
-      // rotate about the grip, then put the grip in the fist (hand-bone local space)
+      // rotate about the grip, then put the grip at the holder's origin
       pm.quaternion.copy(q)
       pm.position.copy(grip).applyQuaternion(q).multiplyScalar(-1)
-      pm.position.add(new Vector3(0, -0.03, 0))
-      rigged.bones['hand.R'].add(pm)
+      // a short way into the blade so the fist closes round the hilt, not the pommel
+      pm.position.y += 0.03
+      const j = def.rig.joints['hand.R']!
+      const t = def.rig.tips['hand.R'] ?? j
+      swordHolder = new Group()
+      swordHolder.position.set((t[0] - j[0]) * 0.5, (t[1] - j[1]) * 0.5, (t[2] - j[2]) * 0.5)
+      swordHolder.add(pm)
+      rigged.bones['hand.R'].add(swordHolder)
     }
     const parts = {} as Record<Part, ReturnType<typeof partGeometry>>
     for (const p of Object.keys(PART_BONES) as Part[]) parts[p] = partGeometry(rigged.mesh.geometry, PART_BONES[p])
-    return { rigged, animator, mat, parts }
+    return { rigged, animator, mat, parts, swordHolder }
   }, [gltf, animGltf, def])
 
   const st = useMemo(
@@ -295,8 +309,23 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
         const fx = Math.sin(st.facing)
         const fz = Math.cos(st.facing)
         const ahead = (dx * fx + dz * fz) / Math.max(dist, 1e-3)
-        if (dist < def.reach + 0.35 && ahead > 0.5 && !playerState.invulnerable && !playerState.dodging) {
-          playerState.hitBy = { dirX: dx / Math.max(dist, 1e-3), dirZ: dz / Math.max(dist, 1e-3), force: def.kind === 'brute' ? 9 : 5 }
+        const safe = playerState.invulnerable || playerState.dodging
+        if (def.slam) {
+          // ground slam: the fists hit the street ahead and a shockwave rolls out from there
+          tmp.v.set(st.pos.x + fx * def.reach * 0.8, t.y - def.height * 0.5, st.pos.z + fz * def.reach * 0.8)
+          events.emit('shockRing', { position: { x: tmp.v.x, y: tmp.v.y + 0.05, z: tmp.v.z }, radius: def.slam, life: 0.45 })
+          for (let i = 0; i < 3; i++) burst('stone', tmp.v, Math.random() - 0.5, Math.random() - 0.5, true, tmp.v.y)
+          const px = playerState.position.x - tmp.v.x
+          const pz = playerState.position.z - tmp.v.z
+          const pd = Math.hypot(px, pz)
+          // the ground shakes for anyone close, more the nearer the blow
+          addTrauma(0.6 * MathUtils.clamp(1 - pd / (def.slam * 4), 0, 1))
+          if (pd < def.slam && !safe) {
+            const fall = 1 - 0.5 * (pd / def.slam)
+            playerState.hitBy = { dirX: pd > 1e-3 ? px / pd : fx, dirZ: pd > 1e-3 ? pz / pd : fz, force: def.force * fall }
+          }
+        } else if (dist < def.reach + 0.35 && ahead > 0.5 && !safe) {
+          playerState.hitBy = { dirX: dx / Math.max(dist, 1e-3), dirZ: dz / Math.max(dist, 1e-3), force: def.force }
         }
       }
       if (st.attackT >= 1) {
@@ -334,7 +363,12 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     anim.hit = st.hitT
     anim.dead = st.deadT
     anim.down = st.air ? 0.2 + Math.min(0.5, st.airT) : st.downT < 0 ? -1 : st.downT < 1.2 ? Math.min(1, 0.7 + st.downT) : 1 + (st.downT - 1.2)
-    built.animator.update(dt, anim)
+    if (!ZOMBIE_REST) built.animator.update(dt, anim)
+    if (built.swordHolder) {
+      // follow the clip's weapon socket, as the player's katana does
+      const rt = built.animator.rt
+      built.swordHolder.quaternion.copy(tmp.q.copy(rt.model['hand.R']).invert()).multiply(rt.handSlotR).multiply(SOCKET_FIX)
+    }
     if (!frozen) {
       st.flash = Math.max(0, st.flash - dt * 9)
       st.squash = Math.max(0, st.squash - dt * 8)

@@ -22,6 +22,13 @@ export interface ShambleStyle {
   /** Which foot drags (1 = right, -1 = left). */
   limp: 1 | -1
   attackClip: string
+  /**
+   * 0..1: pull arms and legs back toward the model's own rest pose (outside attacks). For a
+   * body whose proportions the human clips fit badly (the brute's long hanging arms).
+   */
+  restPull?: number
+  /** Head loll amount (1 = full floppy zombie head). */
+  loll?: number
 }
 
 export interface ZombieAnimIn {
@@ -39,6 +46,9 @@ export interface ZombieAnimIn {
 }
 
 const CLIP = { idle: 'Idle', walk: 'Walking_A', hit: 'Hit_A', death: 'Death_A' }
+
+const PULL_ARMS: BoneName[] = ['upperArm.L', 'foreArm.L', 'hand.L', 'upperArm.R', 'foreArm.R', 'hand.R']
+const PULL_LEGS: BoneName[] = ['thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R']
 
 const ease = (k: number, dt: number) => 1 - Math.exp(-k * dt)
 
@@ -115,6 +125,13 @@ export class ZombieAnimator {
     for (const [name, act] of this.actions) act.setEffectiveWeight(w.get(name) ?? 0)
     this.rt.mixer.update(tdt)
     this.rt.apply()
+    const pull = (st.restPull ?? 0) * (1 - this.deadW)
+    if (pull > 0) {
+      const armPull = pull * (1 - this.attackW)
+      for (const b of PULL_ARMS) this.bones[b].quaternion.slerp(this.q.identity(), armPull)
+      for (const b of PULL_LEGS) this.bones[b].quaternion.slerp(this.q.identity(), pull * 0.6)
+      this.rt.settleHips(pull)
+    }
 
     // ---- the shamble layer (fades out while lying, attacking or flinching) ----
     const sh = (1 - this.deadW) * (1 - this.attackW * 0.8) * (1 - this.hitW * 0.6)
@@ -132,7 +149,8 @@ export class ZombieAnimator {
     this.mul('spine', st.hunch * sh, 0, s1 * st.sway * 0.6 * sh)
     this.mul('chest', 0.05 * sh, Math.sin(cyc + 0.6) * 0.12 * sh, 0)
     // head lolls and wobbles, slower than the steps
-    this.mul('head', 0.15 * sh + Math.sin(this.time * 1.3) * 0.08 * sh, Math.sin(this.time * 0.9) * 0.18 * sh, 0.22 * sh + Math.sin(this.time * 1.7) * 0.1 * sh)
+    const ll = sh * (st.loll ?? 1)
+    this.mul('head', 0.15 * ll + Math.sin(this.time * 1.3) * 0.08 * ll, Math.sin(this.time * 0.9) * 0.18 * ll, 0.22 * ll + Math.sin(this.time * 1.7) * 0.1 * ll)
     // arms reach for you, swaying out of step
     const reach = (b: BoneName, r: number, side: number) => {
       if (r <= 0) return

@@ -27,6 +27,10 @@ export interface ZombieDef {
   knockScale: number
   /** Reach of its swing, metres from its centre. */
   reach: number
+  /** Shove given to the player by a blow. */
+  force: number
+  /** Ground slam: the blow lands as a shockwave of this radius around the impact (brute). */
+  slam?: number
   /** Attack timing: duration, and when the blow lands (0..1). */
   attackTime: number
   attackHitAt: number
@@ -44,6 +48,7 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     hp: 6,
     speed: 1.5,
     knockScale: 1,
+    force: 5,
     reach: 0.95,
     attackTime: 1.1,
     attackHitAt: 0.5,
@@ -61,9 +66,11 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     },
     height: 1.05,
     radius: 0.32,
-    hp: 10,
+    hp: 12,
     speed: 1.2,
-    knockScale: 0.8,
+    // armour: heavy, hard to throw
+    knockScale: 0.45,
+    force: 6.5,
     reach: 1.25,
     attackTime: 1.25,
     attackHitAt: 0.52,
@@ -74,14 +81,18 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     url: pub('/assets/models/enemies/zombie_brute.glb'),
     rig: BRUTE_RIG,
     prep: {},
-    height: 1.55,
-    radius: 0.5,
-    hp: 22,
-    speed: 0.95,
-    knockScale: 0.4,
-    reach: 1.5,
-    attackTime: 1.6,
-    attackHitAt: 0.5,
-    style: { walkRate: 0.5, stride: 1.0, reachL: 0.35, reachR: 0.35, hunch: 0.1, sway: 0.2, limp: 1, attackClip: '2H_Melee_Attack_Chop' },
+    height: 1.85,
+    radius: 0.6,
+    hp: 60,
+    speed: 1.0,
+    // mini-boss: barely budges
+    knockScale: 0.12,
+    force: 13,
+    slam: 2.6,
+    reach: 1.9,
+    attackTime: 1.9,
+    attackHitAt: 0.52,
+    // long ogre arms hang from its own pose; the human clips only nudge them
+    style: { walkRate: 0.5, stride: 1.0, reachL: 0, reachR: 0, hunch: 0.1, sway: 0.2, limp: 1, attackClip: '2H_Melee_Attack_Chop', restPull: 0.75, loll: 0.35 },
   },
 }

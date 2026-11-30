@@ -141,6 +141,11 @@ export class Retargeter {
     this.hipsRestLocal.copy(bones.hips.position)
   }
 
+  /** Ease the hips back toward their rest position (0..1), undoing the clip's crouch. */
+  settleHips(k: number) {
+    this.bones.hips.position.lerp(this.hipsRestLocal, k)
+  }
+
   clip(c: AnimationClip) {
     return this.mixer.clipAction(c)
   }

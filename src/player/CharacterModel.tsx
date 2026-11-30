@@ -5,12 +5,12 @@
 import { useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useControls } from 'leva'
-import { Euler, Group, Mesh, MeshStandardMaterial, Object3D, Quaternion, Vector3 } from 'three'
+import { BufferAttribute, Color, Euler, Group, Mesh, MeshStandardMaterial, Object3D, Quaternion, Vector3 } from 'three'
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { useModel } from '../core/gltf'
 import { ANIM_URL } from './characterDef'
 import { sfx } from '../audio/sfx'
-import { autoRig, type RigSpec } from './autoRig'
+import { autoRig, BONE_NAMES, type RigSpec } from './autoRig'
 import type { AnimInput } from './procAnim'
 import { ClipAnimator } from './clipAnimator'
 import { weaponTips } from './weaponState'
@@ -55,6 +55,38 @@ interface Props {
   scrubTo?: number
 }
 
+/** Dev aid: `?weights` paints each vertex by the bone that owns it (rig debugging). */
+const SHOW_WEIGHTS = new URLSearchParams(window.location.search).has('weights')
+const BONE_COLORS: Partial<Record<string, string>> = {
+  hips: '#888888', spine: '#aaaaaa', chest: '#cccccc', head: '#ffffff',
+  'thigh.L': '#ff3030', 'shin.L': '#ff9a30', 'foot.L': '#ffe030',
+  'thigh.R': '#3060ff', 'shin.R': '#30c0ff', 'foot.R': '#30ffd0',
+  'upperArm.L': '#a040ff', 'foreArm.L': '#e040ff', 'hand.L': '#ff40a0',
+  'upperArm.R': '#40a040', 'foreArm.R': '#80e040', 'hand.R': '#c0ff40',
+}
+function paintWeights(mesh: Mesh) {
+  const g = mesh.geometry
+  const si = g.getAttribute('skinIndex')
+  const sw = g.getAttribute('skinWeight')
+  const col = new Float32Array(si.count * 3)
+  const c = new Color()
+  const tmp = new Color()
+  for (let i = 0; i < si.count; i++) {
+    c.setRGB(0, 0, 0)
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(i, k)
+      if (w <= 0) continue
+      tmp.set(BONE_COLORS[BONE_NAMES[si.getComponent(i, k)]!] ?? '#000000')
+      c.r += tmp.r * w
+      c.g += tmp.g * w
+      c.b += tmp.b * w
+    }
+    col.set([c.r, c.g, c.b], i * 3)
+  }
+  g.setAttribute('color', new BufferAttribute(col, 3))
+  mesh.material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })
+}
+
 /** Seconds for the reach-back sheathe. */
 const SHEATHE_TIME = 0.5
 
@@ -84,6 +116,7 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
     gltf.scene.updateMatrixWorld(true)
     const geo = m.geometry.clone().applyMatrix4(m.matrixWorld)
     const rigged = autoRig(geo, mat, rig)
+    if (SHOW_WEIGHTS) paintWeights(rigged.mesh)
     const animator = new ClipAnimator(
       skeletonClone(animGltf.scene),
       animGltf.animations,

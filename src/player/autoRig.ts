@@ -189,6 +189,21 @@ export function autoRig(geometry: BufferGeometry, material: Material | Material[
         const d = Math.max(0.004, segDist(tmpP, sg.a, sg.b) - sg.r)
         scores.push([sg.name, gate / Math.pow(d, spec.sharpness)])
       }
+      if (!scores.length) {
+        // every bone gated out (a seam between gates): take the nearest one, ungated, so no
+        // vertex is left unskinned (it would collapse to the origin with a zero normal, and
+        // the NaN lighting blacks out the whole frame through bloom)
+        let best: BoneName = 'hips'
+        let bd = Infinity
+        for (const sg of segs) {
+          const d = segDist(tmpP, sg.a, sg.b) - sg.r
+          if (d < bd) {
+            bd = d
+            best = sg.name
+          }
+        }
+        scores.push([best, 1])
+      }
       const tot = scores.reduce((acc, [, v]) => acc + v, 0)
       for (const [nm, v] of scores) add(nm, (rem * v) / tot)
     }

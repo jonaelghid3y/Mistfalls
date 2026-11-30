@@ -5,7 +5,7 @@
 import { Color, Vector3 } from 'three'
 import type { SurfaceMaterial } from '../core/events'
 
-export const MAX_PARTICLES = 600
+export const MAX_PARTICLES = 900
 
 export interface Particle {
   pos: Vector3
@@ -68,7 +68,8 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 export function burst(material: SurfaceMaterial, point: Vector3, dirX: number, dirZ: number, heavy: boolean, floor: number) {
   const pal = PALETTE[material] ?? PALETTE.stone!
   const isBlood = material === 'flesh'
-  const n = (heavy ? 26 : 14) * (isBlood ? 1.4 : 1)
+  if (isBlood) return bleed(point, dirX, dirZ, heavy, floor)
+  const n = heavy ? 26 : 14
   for (let i = 0; i < n; i++) {
     const p = take()
     p.alive = true
@@ -103,6 +104,31 @@ export function burst(material: SurfaceMaterial, point: Vector3, dirX: number, d
       p.gravity = 9
       p.floor = floor
     }
+  }
+}
+
+/**
+ * Dark zombie blood: a spray of glossy droplets (fine mist plus a few heavy blobs) that
+ * stretch along their flight and splat flat on the street, where they linger as stains.
+ */
+export function bleed(point: Vector3, dirX: number, dirZ: number, heavy: boolean, floor: number) {
+  const pal = PALETTE.flesh!
+  const n = heavy ? 34 : 20
+  for (let i = 0; i < n; i++) {
+    const p = take()
+    p.alive = true
+    p.pos.copy(point)
+    const blob = i < 4
+    const sp = blob ? rnd(1, 3) : rnd(2, heavy ? 7 : 5)
+    p.vel.set((dirX + rnd(-0.5, 0.5)) * sp, rnd(0.8, heavy ? 4.5 : 3.2), (dirZ + rnd(-0.5, 0.5)) * sp)
+    p.rot.set(0, rnd(0, 6), 0)
+    p.spin.set(0, 0, 0)
+    p.color.set(pal[(Math.random() * pal.length) | 0]!)
+    p.kind = 2
+    p.size = blob ? rnd(0.05, 0.08) : rnd(0.012, 0.035)
+    p.maxLife = p.life = rnd(5, 8)
+    p.gravity = 15
+    p.floor = floor
   }
 }
 

@@ -12,7 +12,7 @@ export type SkillId = 'iaido' | 'blink' | 'sunder'
 
 export const SKILLS = {
   iaido: { cooldown: 3.5, distance: 6.5, width: 1.1, dashStart: 0.3, dashEnd: 0.36, cutAt: 0.78 },
-  blink: { cooldown: 5, maxTargets: 6, minStrikes: 5, range: 11, hop: 7, step: 0.085, finish: 0.12, damage: 2 },
+  blink: { cooldown: 5, maxTargets: 6, minStrikes: 5, range: 11, hop: 7, step: 0.17, finish: 0.18, damage: 2 },
   sunder: { cooldown: 9, slamAt: 0.47, tilt: 0.22, speed: 26, range: 24, halfAngle: (55 * Math.PI) / 180 },
 } as const
 
