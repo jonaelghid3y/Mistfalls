@@ -29,6 +29,7 @@ import { ShockRings } from '../vfx/ShockRings'
 import { SunderWaves } from '../combat/SunderWaves'
 import { SkillBar } from '../ui/SkillBar'
 import { Hud } from '../ui/Hud'
+import { Minimap } from '../ui/Minimap'
 import { FlashLight, ScreenFX } from '../vfx/ScreenFX'
 
 /** `?level=test` opens the greybox movement course instead of the village. */
@@ -163,6 +164,7 @@ export function App() {
       <ScreenFX />
       {phase === 'playing' && <SkillBar />}
       {phase === 'playing' && <Hud />}
+      {phase === 'playing' && LEVEL === 'village' && <Minimap />}
       <PlayOverlay />
       <LoadingScreen />
     </>

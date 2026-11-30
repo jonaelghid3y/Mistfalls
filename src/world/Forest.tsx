@@ -110,9 +110,10 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
     // Kråkstigen and the churchyard: dead wood. Near the falls: more broadleaves
     const crow = z < -28 && z > -52 && x > -40 && x < 14
     const u = r()
-    if (crow) return u < 0.6 ? 'dead' : u < 0.8 ? 'fir' : u < 0.9 ? 'birch' : 'oak'
-    if (x < -38 && z < -15) return u < 0.3 ? 'fir' : u < 0.7 ? 'oak' : u < 0.9 ? 'birch' : 'dead'
-    return u < 0.55 ? 'fir' : u < 0.78 ? 'oak' : u < 0.9 ? 'birch' : 'dead'
+    // a living, enchanted wood: only the odd dead tree, a few more along Kråkstigen
+    if (crow) return u < 0.22 ? 'dead' : u < 0.55 ? 'birch' : u < 0.8 ? 'fir' : 'oak'
+    if (x < -38 && z < -15) return u < 0.3 ? 'fir' : u < 0.68 ? 'oak' : u < 0.98 ? 'birch' : 'dead'
+    return u < 0.5 ? 'fir' : u < 0.75 ? 'oak' : u < 0.97 ? 'birch' : 'dead'
   }
   const add = (x: number, z: number, edge: boolean) => {
     const wd = walkDist(x, z)
@@ -178,6 +179,21 @@ function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }) {
           '#include <project_vertex>',
           '#include <project_vertex>\nvTreeW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;',
         )
+      // leaves turn a moonlit teal-lilac with a faint glow of their own: the woods are
+      // enchanted, not dead (bark and trunks keep their colour)
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          vec3 c = diffuseColor.rgb;
+          float leaf = smoothstep(0.015, 0.08, c.g - max(c.r, c.b * 0.85));
+          float l = dot(c, vec3(0.3, 0.59, 0.11));
+          vec3 magic = mix(vec3(0.42, 0.62, 0.78), vec3(0.66, 0.52, 0.86), smoothstep(0.35, 0.75, vTreeW.y / 9.0 + 0.2 * sin(vTreeW.x * 0.11 + vTreeW.z * 0.07)));
+          diffuseColor.rgb = mix(c, l * magic * 1.6, leaf * 0.75);
+          vLeaf = leaf;
+        }`,
+      ).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vLeaf * diffuseColor.rgb * 0.3;')
+        .replace('#include <common>', '#include <common>\nfloat vLeaf = 0.0;')
       // trees between the camera and the player dissolve (dithered), so the narrow forest
       // paths never turn into a screen full of bark
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTreeW;').replace(

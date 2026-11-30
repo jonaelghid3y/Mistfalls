@@ -16,6 +16,7 @@ import { Water } from './Water'
 import { ForestTrees, ForestWalls } from './Forest'
 import { Structures } from './Structures'
 import { Landmarks } from './Landmarks'
+import { Fireflies } from './Fireflies'
 import { STREETS, TRAILS, VILLAGE_RECT, rng, terrainHeight, walkDist } from './level'
 
 const H = 20 // houses: metres per kit unit (cottage ≈ 6 m wide, 11 m to the chimney, chibi scale)
@@ -128,6 +129,7 @@ export function Village() {
       <Suspense fallback={null}>
         <ForestTrees />
       </Suspense>
+      <Fireflies />
       <Structures />
       <Suspense fallback={null}>
         <Landmarks />

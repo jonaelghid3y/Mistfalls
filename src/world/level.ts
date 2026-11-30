@@ -25,9 +25,11 @@ export const BOUNDS = { x0: -72, x1: 64, z0: -80, z1: 84 }
 export const VILLAGE_RECT = { x0: -12, x1: 15, z0: -26, z1: 24 }
 
 export const STREETS: StreetShape[] = [
-  { path: [[0, 26], [0, 8], [0.5, -2], [0, -12], [0.5, -26], [0, -31]], width: 4.2 },
+  { path: [[0, 26], [0, 8], [0.5, -2], [0, -12], [0.5, -26], [0, -34]], width: 4.2 },
   { path: [[2, -5], [10, -6.5], [22, -8]], width: 3.2 },
   { circle: [0, -4, 6.5] },
+  // Tornplatsen: the square before the clock tower, where the brute waits
+  { circle: [0, -45, 10.5] },
 ]
 
 export const TRAILS: StreetShape[] = [
@@ -48,7 +50,8 @@ export const CLEARINGS: Array<[number, number, number]> = [
   [4.6, 36.2, 4.2], // Lyktträdet
   [-17, -3, 8], // Kvarnbacken
   [-20, 9, 7], // the gardens
-  [0, -44, 12.5], // the churchyard
+  [0, -44, 12.5], // Tornplatsen, the tower square
+  [-6.6, 28.6, 4.8], // the little churchyard at the edge of the village
   [0, -55, 5], // before the clock tower
   [-47, -50.5, 8], // the waterfall glade
   [21, -8, 3.5], // end of the side street (Hantverkargränden comes later)

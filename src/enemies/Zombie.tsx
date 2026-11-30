@@ -28,6 +28,8 @@ import { addTrauma } from '../camera/cameraState'
 import { ZombieAnimator, type ZombieAnimIn } from './zombieAnimator'
 import { partGeometry, prepareZombieGeometry } from './zombieMesh'
 import type { ZombieDef } from './zombieDefs'
+import { terrainHeight } from '../world/level'
+import { zombieSfx } from '../audio/sfx'
 
 let counter = 0
 
@@ -55,7 +57,38 @@ interface Piece {
 }
 
 /** Beyond this the zombie stands and sways; inside it, it comes for you. */
-const AGGRO = 15
+const AGGRO = 22
+
+/** Skin grade: grey the bright Tripo texture down toward a sickly per-kind tint, darken it,
+ * and add a thin cold rim so they read against the dark. */
+function gradeSkin(mat: MeshStandardMaterial, def: ZombieDef) {
+  const tint = new Color(def.grade.tint)
+  const rim = new Color(def.grade.rim)
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTint = { value: tint }
+    sh.uniforms.uRim = { value: rim }
+    sh.uniforms.uDesat = { value: def.grade.desat }
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uTint; uniform vec3 uRim; uniform float uDesat;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          float l = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l), uDesat) * uTint * 0.9;
+        }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          float rimK = pow(1.0 - abs(dot(normalize(-vViewPosition), normal)), 4.0);
+          totalEmissiveRadiance += uRim * rimK * 0.1;
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'zombie-grade-' + def.kind
+}
 /** Buried zombies dig out when the player comes this close. */
 const RISE_NEAR = 12
 /** Seconds to climb out of the ground. */
@@ -83,7 +116,20 @@ const rockMat = new MeshStandardMaterial({ color: '#6c655e', roughness: 0.95, fl
 const RESPAWN = 9
 const PIECE_LIFE = 6
 
-export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [number, number, number]; rotY?: number }) {
+export function Zombie({
+  def,
+  spawn,
+  rotY = 0,
+  ambush = false,
+}: {
+  def: ZombieDef
+  spawn: [number, number, number]
+  rotY?: number
+  /** Waits until you're almost on top of it, then bursts out screaming (a jump scare). */
+  ambush?: boolean
+}) {
+  const riseNear = ambush ? 3.6 : RISE_NEAR
+  const riseTime = ambush ? RISE_TIME * 0.45 : RISE_TIME
   const gltf = useModel(def.url)
   const animGltf = useModel(ANIM_URL)
   const body = useRef<RapierRigidBody>(null)
@@ -102,6 +148,7 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     mat.roughness = Math.max(mat.roughness, 0.6)
     mat.emissive = new Color('#ffffff')
     mat.emissiveIntensity = 0
+    gradeSkin(mat, def)
     const raw = m.geometry.clone().applyMatrix4(m.matrixWorld)
     const { body: geo, prop } = prepareZombieGeometry(raw, def.prep)
     const rigged = autoRig(geo, mat, def.rig)
@@ -181,6 +228,8 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       struck: false,
       cooldown: 1 + Math.random(),
       hitT: -1,
+      stuckT: 0,
+      groanT: 1 + Math.random() * 4,
       downT: -1,
       deadT: -1,
       // -2 buried and waiting, 0.. climbing out, -1 up
@@ -249,8 +298,12 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       position: (out) => out.set(st.pos.x, st.pos.y + def.height * 0.1, st.pos.z),
       onHit(h) {
         st.hp -= h.damage
-        st.screamT = -1
-        st.chargeT = -1
+        zombieSfx.pain(def.kind, st.pos.x, st.pos.z)
+        // only a real blow breaks a scream or a charge
+        if (h.damage >= (def.poise ?? 0)) {
+          st.screamT = -1
+          st.chargeT = -1
+        }
         st.flash = 1
         st.squash = 1
         const k = h.knockback * def.knockScale
@@ -262,13 +315,13 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
           st.air = true
           st.airT = 0
           st.attackT = -1
-        } else if (st.downT < 0) {
+        } else if (st.downT < 0 && h.damage >= (def.poise ?? 0)) {
           st.hitT = 0
           st.attackT = -1
           st.cooldown = Math.max(st.cooldown, 0.5)
         }
-        // face the blow a little
-        st.facing = Math.atan2(-h.dirX, -h.dirZ)
+        // face the blow a little (the heavy ones don't turn for a scratch)
+        if (h.damage >= (def.poise ?? 0)) st.facing = Math.atan2(-h.dirX, -h.dirZ)
         if (h.cut) {
           const lethal = st.hp <= 0 || Math.random() < 0.4
           if (lethal && !st.off.has('head')) {
@@ -342,8 +395,11 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     if (st.riseT === -2) {
       // buried: no body until it digs out
       if (rb.isEnabled()) rb.setEnabled(false)
-      if (dist < RISE_NEAR) {
+      if (dist < riseNear) {
         st.riseT = 0
+        if (ambush || def.kind === 'brute') zombieSfx.scream(def.kind, t.x, t.z, ambush ? 1.3 : 1)
+        else zombieSfx.groan(def.kind, t.x, t.z)
+        if (ambush) addTrauma(0.35)
         st.facing = toPlayer
         rb.setEnabled(true)
         const floor = t.y - def.height * 0.5
@@ -352,13 +408,13 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
         events.emit('crater', { position: { x: t.x, y: floor, z: t.z }, radius: r })
         eruptDirt(tmp.v, r, floor)
         burst('stone', tmp.v, 0, 0, true, floor)
-        addTrauma((def.kind === 'brute' ? 0.45 : 0.2) * MathUtils.clamp(1 - dist / RISE_NEAR, 0.2, 1))
+        addTrauma((def.kind === 'brute' ? 0.45 : 0.2) * MathUtils.clamp(1 - dist / riseNear, 0.2, 1))
       }
     } else if (st.riseT >= 0) {
       // clawing up out of the street
       st.riseT += dt
       st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * 2)
-      if (st.riseT >= RISE_TIME) st.riseT = -1
+      if (st.riseT >= riseTime) st.riseT = -1
     } else if (st.deadT >= 0) {
       st.deadT += dt
       if (st.deadT > 4 && rb.isEnabled()) rb.setEnabled(false) // sinking: stop colliding
@@ -490,25 +546,51 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       }
     } else if (dist < AGGRO && !st.off.has('head')) {
       // shamble toward the player, turning slowly; swing when close
-      st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * 2.2)
-      st.cooldown = Math.max(0, st.cooldown - dt)
+      const rage = def.enrage && st.hp < def.hp * def.enrage ? 1.45 : 1
+      st.groanT -= dt
+      if (st.groanT <= 0) {
+        st.groanT = 3 + Math.random() * 5
+        if (dist < 16) zombieSfx.groan(def.kind, t.x, t.z)
+      }
+      st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * 4 * rage)
+      st.cooldown = Math.max(0, st.cooldown - dt * rage)
       st.rockCd = Math.max(0, st.rockCd - dt)
       st.chargeCd = Math.max(0, st.chargeCd - dt)
       const R = def.rock
       const C = def.charge
       if (C && st.chargeCd === 0 && dist > C.min && dist < C.max && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.7 && playerState.stun === 0) {
         st.screamT = 0
+        zombieSfx.scream(def.kind, t.x, t.z)
       } else if (R && st.rockCd === 0 && !st.rock.live && dist > R.min && dist < R.max && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.5 && !st.off.has('armR')) {
         st.throwT = 0
+        zombieSfx.attack(def.kind, t.x, t.z)
       } else if (dist < def.reach && st.cooldown === 0 && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.6) {
         st.attackT = 0
+        zombieSfx.attack(def.kind, t.x, t.z)
       } else if (dist > def.reach * 0.75) {
         // surge and stall with the lurch, so a group never moves in lockstep
-        const surge = 0.75 + 0.35 * Math.sin(gameLoop.simTime * 2.4 + counterPhase(st.id))
+        const surge = 0.85 + 0.25 * Math.sin(gameLoop.simTime * 2.4 + counterPhase(st.id))
         // a stunned player draws the horde in fast
         const hunger = playerState.stun > 0 ? 1.45 : 1
-        vx = Math.sin(st.facing) * def.speed * surge * hunger
-        vz = Math.cos(st.facing) * def.speed * surge * hunger
+        // they rush the gap, then lunge the last couple of metres
+        const rush = dist > 5 ? 1.3 : dist < def.reach * 2.2 ? 1.5 : 1
+        const v = def.speed * surge * hunger * rush * rage
+        vx = Math.sin(st.facing) * v
+        vz = Math.cos(st.facing) * v
+      }
+    }
+
+    // kicked onto something it can't get off (a roof's collider, a crate): if it hangs above
+    // the ground without falling for a moment, drop it back down beside the obstacle
+    if (st.hp > 0 && st.riseT === -1 && !st.air) {
+      const ground = terrainHeight(t.x, t.z)
+      const lift = t.y - def.height * 0.5 - ground
+      if (lift > 0.45 && Math.abs(lv.y) < 0.6) st.stuckT += dt
+      else st.stuckT = 0
+      if (st.stuckT > 0.5) {
+        st.stuckT = 0
+        rb.setTranslation({ x: t.x + st.kx * 0.05, y: ground + def.height * 0.5 + 0.05, z: t.z + st.kz * 0.05 }, true)
+        vy = -1
       }
     }
 
@@ -596,7 +678,7 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       if (st.riseT === -2) sinkY = -def.height * 1.2
       else if (st.riseT >= 0) {
         // lurches up in heaves, not a smooth lift
-        const u = Math.min(1, st.riseT / RISE_TIME)
+        const u = Math.min(1, st.riseT / riseTime)
         const heave = u + Math.sin(u * Math.PI * 3) * 0.06 * (1 - u)
         sinkY = -(1 - Math.min(1, heave)) * def.height * 1.05
       }

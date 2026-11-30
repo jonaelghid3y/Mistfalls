@@ -3,16 +3,19 @@ import { useFrame } from '@react-three/fiber'
 import type { PointLight } from 'three'
 import { level, screenFx } from './screenFx'
 
+/** Strongest a flash overlay ever gets (opacity). */
+const MAX_FLASH = 0.22
+
 /** DOM overlay for flash / impact frame / darkening (cheap: no extra render pass). */
 export function ScreenFX() {
   const flashRef = useRef<HTMLDivElement>(null)
-  const invRef = useRef<HTMLDivElement>(null)
   const darkRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let raf = 0
     const tick = () => {
-      if (flashRef.current) flashRef.current.style.opacity = String(Math.min(1, level(screenFx.flash)))
-      if (invRef.current) invRef.current.style.opacity = level(screenFx.invert) > 0 ? '1' : '0'
+      // Photosensitivity: flashes are capped low and soft, and the inverted impact frame
+      // (a full-screen colour flip) is not drawn at all; its hit-stop timing still applies.
+      if (flashRef.current) flashRef.current.style.opacity = String(Math.min(MAX_FLASH, level(screenFx.flash) * 0.3))
       if (darkRef.current) darkRef.current.style.opacity = String(Math.min(1, level(screenFx.dark)))
       raf = requestAnimationFrame(tick)
     }
@@ -22,7 +25,6 @@ export function ScreenFX() {
   return (
     <>
       <div ref={darkRef} className="sfx-dark" />
-      <div ref={invRef} className="sfx-invert" />
       <div ref={flashRef} className="sfx-flash" />
     </>
   )
@@ -35,9 +37,8 @@ export function FlashLight() {
     const l = ref.current
     if (!l) return
     const v = level(screenFx.light)
-    // lightning flickers: two or three pulses inside the fade
-    const flick = v > 0 ? 0.6 + 0.4 * Math.sign(Math.sin(screenFx.light.t * 70)) : 0
-    l.intensity = v * flick * 900
+    // one smooth swell and fade: no strobing
+    l.intensity = v * 420
     // never toggle visibility: a light appearing changes the light count and recompiles
     // every material in the scene (a long hitch on every R slam and house cut)
     l.position.copy(screenFx.light.pos)

@@ -271,7 +271,6 @@ canvas {
 
 /* ---- cinematic screen effects ---- */
 .sfx-flash,
-.sfx-invert,
 .sfx-dark {
   position: fixed;
   inset: 0;
@@ -280,11 +279,8 @@ canvas {
   z-index: 4;
 }
 .sfx-flash {
-  background: #fff;
-}
-.sfx-invert {
-  background: #fff;
-  mix-blend-mode: difference;
+  /* a soft violet bloom from the edges, never a full white frame (photosensitivity) */
+  background: radial-gradient(ellipse at 50% 55%, rgba(214, 200, 255, 0) 30%, rgba(196, 176, 255, 0.9) 100%);
 }
 .sfx-dark {
   background: radial-gradient(ellipse at 50% 60%, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.92) 75%);
@@ -401,3 +397,30 @@ canvas {
   z-index: 6;
 }
 
+
+/* ---- minimap ---- */
+.minimap {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  width: 172px;
+  pointer-events: none;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.minimap canvas {
+  border-radius: 50%;
+  box-shadow: 0 0 18px rgba(150, 110, 255, 0.35), inset 0 0 12px rgba(0, 0, 0, 0.6);
+}
+.minimap-goal {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #ece4ff;
+  text-align: center;
+  text-shadow: 0 0 8px rgba(160, 120, 255, 0.8), 0 1px 2px #000;
+  max-width: 200px;
+}

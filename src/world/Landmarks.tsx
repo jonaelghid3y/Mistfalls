@@ -1,7 +1,7 @@
 /**
  * The Tripo set pieces placed per the level plan: the clock tower on the cliff edge north of
- * the churchyard, Lyktträdet by the forest path, the churchyard's graves, statues and iron
- * fences, and the glowing mushrooms, crystals and shrine around the waterfall pond (with a
+ * the tower square, Lyktträdet by the forest path, the small churchyard where the path
+ * meets the village, and the glowing mushrooms, crystals and shrine around the waterfall pond (with a
  * few crystals down by the jetty too).
  *
  * Everything shares the kit look (kit.ts: rough, no metal, warm lantern glow), and the magic
@@ -11,71 +11,54 @@ import { useMemo } from 'react'
 import { Color, type MeshStandardMaterial } from 'three'
 import { KitBatch, KitProp, type PropPlacement } from './KitProp'
 import { KITS, useKit } from './kit'
-import { LANDMARKS, rng, terrainHeight } from './level'
+import { LANDMARKS, TRAILS, inWater, rng, terrainHeight, walkDist } from './level'
 
 const at = (x: number, z: number, sink = 0.05): [number, number, number] => [x, terrainHeight(x, z) - sink, z]
 
 const G = 4.2 // graveyard kit: metres per unit (a headstone ~1.4 m)
 const M = 4.6 // magic kit
 
-/** Headstones, crosses and statues ringed around the churchyard, iron fence at the rim. */
+/** A small churchyard at the village's edge, where the forest path comes in: the first
+ * graves you pass, and the first dead you see climb out. Plus the tower square's statues. */
 function churchyard(): PropPlacement[] {
-  const [cx, cz] = [0, -44]
   const r = rng(44)
   const out: PropPlacement[] = []
   const stones = ['tomb_tall', 'tomb_round', 'tomb_wide', 'cross_grave', 'cross_grave_b']
-  // two loose rings of graves, leaving the middle open for the fight and gaps at the paths
-  for (const [rad, n] of [
-    [8.2, 16],
-    [10.6, 20],
-  ] as const) {
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + r() * 0.12
-      const sx = Math.sin(a)
-      const sz = Math.cos(a)
-      // keep the south (village), west (Kråkstigen) and north (tower) ways open
-      if (sz > 0.93 || sx < -0.93 || sz < -0.93) continue
-      if (r() < 0.18) continue
-      const x = cx + sx * (rad + (r() - 0.5) * 0.8)
-      const z = cz + sz * (rad + (r() - 0.5) * 0.8)
-      out.push({
-        kit: KITS.graveyard,
-        name: stones[(r() * stones.length) | 0]!,
-        pos: at(x, z, 0.08),
-        rotY: Math.atan2(cx - x, cz - z) + (r() - 0.5) * 0.5 + (r() < 0.3 ? 0.3 : 0),
-        scale: G * (0.85 + r() * 0.3),
-        solid: 0.8,
-      })
-    }
-  }
-  // iron fence around the rim
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2
-    const sx = Math.sin(a)
-    const sz = Math.cos(a)
-    if (sz > 0.9 || sx < -0.9 || sz < -0.9) continue
-    if (r() < 0.15) continue // fallen sections
-    const x = cx + sx * 12.6
-    const z = cz + sz * 12.6
-    out.push({
-      kit: KITS.graveyard,
-      name: r() < 0.5 ? 'iron_fence' : 'iron_fence_b',
-      pos: at(x, z, 0.1),
-      rotY: a + Math.PI / 2 + (r() - 0.5) * 0.1,
-      scale: G,
-      solid: 0.7,
-    })
-  }
-  // angels watching the gates, lanterns by the paths
-  out.push({ kit: KITS.graveyard, name: 'angel', pos: at(-3.4, -32.8), rotY: Math.PI + 0.2, scale: G * 1.1, solid: 0.6 })
-  out.push({ kit: KITS.graveyard, name: 'angel', pos: at(3.6, -55.2), rotY: -0.25, scale: G * 1.1, solid: 0.6 })
-  for (const [x, z] of [
-    [2.4, -32.6],
-    [-11.8, -40.6],
-    [-11.6, -47.2],
-    [-2.6, -55.8],
+  const g = (name: string, x: number, z: number, rotY: number, s = 1, solid = 0.8): PropPlacement => ({
+    kit: KITS.graveyard,
+    name,
+    pos: at(x, z, 0.08),
+    rotY,
+    scale: G * s,
+    solid,
+  })
+  // two crooked rows of graves facing the path
+  const rows: Array<[number, number]> = [
+    [-9.6, 26.4], [-7.8, 25.9], [-5.9, 26.2],
+    [-10, 29.2], [-8.1, 29.6], [-6.2, 29.1],
+    [-9.2, 31.8],
+  ]
+  for (const [x, z] of rows) out.push(g(stones[(r() * stones.length) | 0]!, x, z, Math.PI / 2 + (r() - 0.5) * 0.5, 0.85 + r() * 0.3))
+  // iron fence on the forest sides, the side to the path left open
+  for (const [x, z, rot] of [
+    [-11.6, 26.6, Math.PI / 2],
+    [-11.7, 29.4, Math.PI / 2 + 0.05],
+    [-10.2, 24.2, 0.05],
+    [-7.2, 24.1, -0.04],
+    [-10.1, 33.3, 0.1],
   ] as const)
-    out.push({ kit: KITS.graveyard, name: 'grave_lantern', pos: at(x, z), rotY: r() * 6, scale: G, solid: 0.6 })
+    out.push(g(r() < 0.5 ? 'iron_fence' : 'iron_fence_b', x, z, rot, 1, 0.7))
+  out.push(g('angel', -11, 31.6, Math.PI / 2 + 0.3, 1.05, 0.6))
+  out.push(g('grave_lantern', -3.4, 27, r() * 6, 1, 0.6))
+  // the tower square: angels flank the tower door, lanterns at the way in
+  out.push(g('angel', -4.6, -55.4, 0.3, 1.15, 0.6))
+  out.push(g('angel', 4.6, -55.4, -0.3, 1.15, 0.6))
+  for (const [x, z] of [
+    [2.8, -33.4],
+    [-2.8, -33.4],
+    [-11.4, -42.4],
+  ] as const)
+    out.push(g('grave_lantern', x, z, r() * 6, 1, 0.6))
   return out
 }
 
@@ -100,7 +83,50 @@ function magic(): PropPlacement[] {
     // and a few glinting at Bryggan, so the very first view has a little magic
     m('crystal_b', -7.6, 45.6, 0.7, 0.9),
     m('crystal_a', -17.4, 46.6, 2.2, 0.8),
+    ...trailside(),
   ]
+}
+
+/** Glowing mushroom patches (and the odd crystal) at the edges of the forest trails, so the
+ * woods feel enchanted rather than dead. Few and well placed: one every ~16 m, sides
+ * alternating, never on the path itself or in the water. */
+function trailside(): PropPlacement[] {
+  const r = rng(57)
+  const out: PropPlacement[] = []
+  let side = 1
+  for (const t of TRAILS) {
+    const p = t.path!
+    let next = 6
+    for (let i = 1; i < p.length; i++) {
+      const [ax, az] = p[i - 1]!
+      const [bx, bz] = p[i]!
+      const len = Math.hypot(bx - ax, bz - az)
+      let d = next
+      for (; d < len; d += 16) {
+        const k = d / len
+        const nx = -(bz - az) / len
+        const nz = (bx - ax) / len
+        const off = (t.width ?? 3) / 2 + 1.1 + r() * 0.8
+        const x = ax + (bx - ax) * k + nx * off * side
+        const z = az + (bz - az) * k + nz * off * side
+        side = -side
+        const wd = walkDist(x, z)
+        if (wd < 0.3 || wd > 3 || inWater(x, z, 0.5)) continue
+        const crystal = r() < 0.2
+        out.push({
+          kit: KITS.magic,
+          name: crystal ? (r() < 0.5 ? 'crystal_a' : 'crystal_b') : 'mushrooms',
+          pos: at(x, z, 0.08),
+          rotY: r() * Math.PI * 2,
+          scale: M * (crystal ? 0.55 : 0.6 + r() * 0.25),
+          solid: 0,
+        })
+        if (out.length >= 18) return out
+      }
+      next = d - len
+    }
+  }
+  return out
 }
 
 export function Landmarks() {

@@ -12,10 +12,13 @@ const OFF = P.has('nozombies')
 
 /** Encounters from the level plan (docs/05-banplan.md section 4). They wait underground and
  * dig out when you come near. */
-const SPAWNS: Array<[ZombieKind, number, number, number]> = [
-  // A: the south end of the main street
-  ['boy', -1, 11, Math.PI],
-  ['boy', 1.6, 8.6, 2.9],
+const SPAWNS: Array<[ZombieKind, number, number, number, boolean?]> = [
+  // the jump scare: the walk from the jetty is quiet, then one bursts out of the path
+  ['boy', -3.6, 36.6, 2.6, true],
+  // A: the little churchyard where the path meets the village: they climb out of the graves
+  ['boy', -8.6, 27.8, 1.4],
+  ['boy', -7, 30.4, 1.9],
+  ['boy', -10.2, 30.8, 1.6],
   // B: the plaza
   ['boy', 3, -0.5, Math.PI],
   ['boy', -3.2, -6.2, 2.8],
@@ -31,8 +34,8 @@ const SPAWNS: Array<[ZombieKind, number, number, number]> = [
   ['knight', -47.6, -32, 0],
   // Kråkstigen
   ['boy', -25, -36.6, -1.5],
-  // the churchyard (until the tower is built, the brute waits here)
-  ['brute', 0, -45, 0],
+  // Tornplatsen: the brute waits before the tower
+  ['brute', 0, -47, 0],
   ['boy', -5, -47, 0.5],
   ['boy', 5.5, -42, -0.6],
 ]
@@ -41,8 +44,8 @@ export function Zombies() {
   if (OFF) return null
   return (
     <Suspense fallback={null}>
-      {SPAWNS.map(([kind, x, z, r], i) => (
-        <Zombie key={i} def={ZOMBIES[kind]} spawn={[x, terrainHeight(x, z), z]} rotY={r} />
+      {SPAWNS.map(([kind, x, z, r, ambush], i) => (
+        <Zombie key={i} def={ZOMBIES[kind]} spawn={[x, terrainHeight(x, z), z]} rotY={r} ambush={ambush} />
       ))}
     </Suspense>
   )
