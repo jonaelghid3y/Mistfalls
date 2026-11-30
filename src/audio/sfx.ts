@@ -5,12 +5,18 @@
  */
 import { useSettings } from '../state/settings'
 
+/**
+ * Sound is off until it is planned together with Jonael (no audio for now). The placeholder
+ * synths stay in the code but nothing plays; flip this to bring them back.
+ */
+const SOUND_ENABLED = false
+
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
 let noiseBuf: AudioBuffer | null = null
 
 function ac(): AudioContext | null {
-  if (typeof window === 'undefined') return null
+  if (!SOUND_ENABLED || typeof window === 'undefined') return null
   if (!ctx) {
     const C = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     if (!C) return null
