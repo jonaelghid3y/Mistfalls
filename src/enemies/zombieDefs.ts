@@ -49,6 +49,12 @@ export interface ZombieDef {
   enrage?: number
   /** A big visible sword sweep (knight): the arc's angle (deg), and how wide the hit is (min cos to the player). */
   sweep?: { deg: number; cone: number; color: [number, number, number] }
+  /**
+   * A chain of big swings (knight, Mixamo great-sword clips in /assets/anims/knight_combo.glb):
+   * each step its own timing, reach and blow; it carries on to the next while you stay close.
+   * tilt rolls the red crescent (0 flat, ~1.5 a vertical chop); slam makes the blow a shockwave.
+   */
+  combo?: Array<{ clip: string; time: number; hitAt: number; reach: number; lunge: number; damage: number; force: number; tilt?: number; arc?: number; slam?: number }>
   /** Hurls a rock at a player who keeps their distance (brute). */
   rock?: { min: number; max: number; cooldown: number; speed: number; force: number; size: number; damage: number; stun: number }
 }
@@ -100,6 +106,13 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     attackTime: 1.65,
     attackHitAt: 0.38,
     sweep: { deg: 220, cone: -0.2, color: [1.0, 0.22, 0.12] },
+    // three great-sword blows, like the hero's own chains: a wide diagonal cut, an overhead
+    // chop, then a leaping slam that cracks the street
+    combo: [
+      { clip: 'k1', time: 1.1, hitAt: 0.5, reach: 1.8, lunge: 1.4, damage: 2, force: 7, tilt: 0.55, arc: 200 },
+      { clip: 'k2', time: 1.5, hitAt: 0.46, reach: 1.9, lunge: 2.2, damage: 3, force: 9, tilt: 1.45, arc: 160 },
+      { clip: 'k3', time: 1.85, hitAt: 0.6, reach: 2.0, lunge: 3.2, damage: 4, force: 14, slam: 2.6 },
+    ],
     style: { walkRate: 0.6, stride: 0.8, reachL: 1.15, reachR: 0, hunch: 0.15, sway: 0.12, limp: -1, attackClip: '2H_Melee_Attack_Slice' },
   },
   brute: {

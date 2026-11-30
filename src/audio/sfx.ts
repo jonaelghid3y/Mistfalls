@@ -91,7 +91,7 @@ function bus(c: AudioContext): AudioNode {
 }
 
 /** A sword edge biting: a bright slice, a short metallic ring, a wet tear and a tight punch. */
-function slash(c: AudioContext, t: number, heavy: boolean, wet: number) {
+function slash(c: AudioContext, t: number, heavy: boolean, wet: number, noRing = false) {
   const o = bus(c)
   const k = heavy ? 1.25 : 1
   // the slice: an instant bright hiss sweeping down (the "shhk")
@@ -99,8 +99,9 @@ function slash(c: AudioContext, t: number, heavy: boolean, wet: number) {
   noise(c, t, 0.06, 4200, 2200, 3.5, 0.35, 'bandpass', o, 0.001)
   // the edge rings for a moment: a few inharmonic partials, quickly gone
   const base = jitter(heavy ? 1900 : 2500, 0.1)
-  for (const [m, a, d] of [[1, 0.07, 0.16], [1.53, 0.05, 0.12], [2.37, 0.035, 0.09]] as const)
-    tone(c, t, d * k, base * m, base * m * 0.985, a, 'sine', o)
+  if (!noRing)
+    for (const [m, a, d] of [[1, 0.07, 0.16], [1.53, 0.05, 0.12], [2.37, 0.035, 0.09]] as const)
+      tone(c, t, d * k, base * m, base * m * 0.985, a, 'sine', o)
   // the cut: a short, rough burst of tearing texture
   if (wet > 0) {
     const n = heavy ? 6 : 4
@@ -159,14 +160,17 @@ export const sfx = {
   hit(material: string, heavy = false) {
     const c = ac()
     if (!c) return
-    if (material === 'flesh' || material === 'metal') {
-      const name = material === 'metal' ? 'hit_metal' : heavy ? 'hit_heavy' : 'hit'
-      if (sample(c, name, listener.x, listener.z, { gain: heavy ? 0.85 : 0.7, vary: 0.07 })) {
-        // a touch of the synthesized punch underneath for weight
-        tone(c, c.currentTime, 0.08, heavy ? 150 : 180, 60, heavy ? 0.3 : 0.2, 'sine', bus(c))
+    if (material === 'flesh') {
+      // cutting into the dead: a wet synthesized cut (no steel ring) with the blade's own
+      // slash on top, quieter, so it reads as a sword through flesh rather than on armour
+      // a plain sword slash (Jonael's), with a soft wet cut underneath; the steel clang is
+      // only for the armoured knight
+      if (sample(c, 'swing_slash', listener.x, listener.z, { gain: heavy ? 0.8 : 0.65, vary: 0.1 })) {
+        slash(c, c.currentTime, heavy, 0.7, true)
         return
       }
     }
+    if (material === 'metal' && sample(c, 'hit_metal', listener.x, listener.z, { gain: 0.6, vary: 0.07 })) return
     const t = c.currentTime
     const o = bus(c)
     if (material === 'flesh') {

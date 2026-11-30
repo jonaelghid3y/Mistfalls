@@ -1,12 +1,52 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-30T20:37:05.059Z",
-  "totalBytes": 25704077,
+  "generatedAt": "2026-11-30T21:13:55.551Z",
+  "totalBytes": 25912872,
   "assets": [
     {
       "url": "/assets/anims/kaykit_humanoid.glb",
       "bytes": 2260044,
       "kind": "model"
+    },
+    {
+      "url": "/assets/anims/knight_combo.glb",
+      "bytes": 164604,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/audio/sword/hit.mp3",
+      "bytes": 5268,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/hit_heavy.mp3",
+      "bytes": 8194,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/hit_metal.mp3",
+      "bytes": 8612,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/swing_big.mp3",
+      "bytes": 10075,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/swing_heavy.mp3",
+      "bytes": 5477,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/swing_light.mp3",
+      "bytes": 2551,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/swing_slash.mp3",
+      "bytes": 4014,
+      "kind": "audio"
     },
     {
       "url": "/assets/audio/zombie/bite.mp3",

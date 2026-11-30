@@ -18,6 +18,8 @@ import {
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
+  MeshDepthMaterial,
+  RGBADepthPacking,
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
@@ -235,6 +237,13 @@ const IMPOSTOR: Record<Exclude<Kind, 'rock'>, number> = { willow: 1.0098, fir: 0
  * needles) can't be simplified far enough without turning to mush, but past NEAR in the
  * fog a picture is indistinguishable, and it costs two triangles.
  */
+const BILLBOARD = /* glsl */ `vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+  float sc = length(vec3(instanceMatrix[0][0], instanceMatrix[0][1], instanceMatrix[0][2]));
+  vec2 tc = normalize(cameraPosition.xz - ip.xz + 1e-4);
+  vec3 world = ip + vec3(tc.y, 0.0, -tc.x) * transformed.x * sc + vec3(0.0, transformed.y * sc, 0.0);
+  vec4 mvPosition = viewMatrix * vec4(world, 1.0);
+  gl_Position = projectionMatrix * mvPosition;`
+
 function impostor(kind: Exclude<Kind, 'rock'>, heightUnits: number) {
   const tex = new TextureLoader().load(pub(`/assets/textures/impostor_${kind}.png`))
   tex.colorSpace = SRGBColorSpace
@@ -243,15 +252,7 @@ function impostor(kind: Exclude<Kind, 'rock'>, heightUnits: number) {
   const geo = new PlaneGeometry(h * IMPOSTOR[kind], h).translate(0, h / 2, 0)
   const mat = new MeshBasicMaterial({ map: tex, alphaTest: 0.45 })
   mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace(
-      '#include <project_vertex>',
-      `vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-      float sc = length(vec3(instanceMatrix[0][0], instanceMatrix[0][1], instanceMatrix[0][2]));
-      vec2 tc = normalize(cameraPosition.xz - ip.xz + 1e-4);
-      vec3 world = ip + vec3(tc.y, 0.0, -tc.x) * transformed.x * sc + vec3(0.0, transformed.y * sc, 0.0);
-      vec4 mvPosition = viewMatrix * vec4(world, 1.0);
-      gl_Position = projectionMatrix * mvPosition;`,
-    )
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', BILLBOARD)
     // the same teal-lilac leaves as the lit trees, dimmed to the moonlit night; a willow's
     // little light orbs keep shining
     sh.fragmentShader = sh.fragmentShader.replace(
@@ -265,7 +266,14 @@ function impostor(kind: Exclude<Kind, 'rock'>, heightUnits: number) {
     )
   }
   mat.customProgramCacheKey = () => 'impostor-' + kind
-  return { geo, mat }
+  // far trees cast shadows too (the picture's outline, turned to the light), so a tree's
+  // shadow doesn't vanish as it switches from mesh to picture
+  const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map: tex, alphaTest: 0.45 })
+  depth.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', BILLBOARD)
+  }
+  depth.customProgramCacheKey = () => 'impostor-depth'
+  return { geo, mat, depth }
 }
 
 /**
@@ -375,6 +383,8 @@ export function ForestTrees() {
       const near = new InstancedMesh(piece.geometry, m, list.length)
       const imp = impostor(kind, piece.size.y)
       const far = new InstancedMesh(imp.geo, imp.mat, list.length)
+      far.customDepthMaterial = imp.depth
+      far.castShadow = true
       for (const m of [near, far]) {
         m.count = 0
         m.frustumCulled = false

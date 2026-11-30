@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
+import { WarmUp } from './WarmUp'
 import { Canvas } from '@react-three/fiber'
 import { Physics } from '@react-three/rapier'
 import { Leva } from 'leva'
@@ -148,6 +149,7 @@ export function App() {
               <SunderWaves />
               <FlashLight />
               <DevCam />
+              <WarmUp />
               {debug && <DebugCanvas />}
             </Physics>
             {LEVEL === 'village' && <PostFX />}

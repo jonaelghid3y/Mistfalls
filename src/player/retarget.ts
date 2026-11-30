@@ -42,6 +42,37 @@ export const KAYKIT_MAP: Partial<Record<BoneName, MapEntry>> = {
   'foot.R': { src: 'foot.r', srcChild: 'toes.r' },
 }
 
+/** Mixamo skeleton (names as the FBX loader leaves them) -> our bone names. Their Left is the character's left too. */
+export const MIXAMO_MAP: Partial<Record<BoneName, MapEntry>> = {
+  hips: { src: 'mixamorigHips', srcChild: 'mixamorigSpine' },
+  spine: { src: 'mixamorigSpine1', srcChild: 'mixamorigSpine2' },
+  chest: { src: 'mixamorigSpine2', srcChild: 'mixamorigNeck' },
+  head: { src: 'mixamorigHead' },
+  'upperArm.L': { src: 'mixamorigLeftArm', srcChild: 'mixamorigLeftForeArm' },
+  'foreArm.L': { src: 'mixamorigLeftForeArm', srcChild: 'mixamorigLeftHand' },
+  'hand.L': { src: 'mixamorigLeftHand', srcChild: 'mixamorigLeftHandMiddle1' },
+  'upperArm.R': { src: 'mixamorigRightArm', srcChild: 'mixamorigRightForeArm' },
+  'foreArm.R': { src: 'mixamorigRightForeArm', srcChild: 'mixamorigRightHand' },
+  'hand.R': { src: 'mixamorigRightHand', srcChild: 'mixamorigRightHandMiddle1' },
+  'thigh.L': { src: 'mixamorigLeftUpLeg', srcChild: 'mixamorigLeftLeg' },
+  'shin.L': { src: 'mixamorigLeftLeg', srcChild: 'mixamorigLeftFoot' },
+  'foot.L': { src: 'mixamorigLeftFoot', srcChild: 'mixamorigLeftToeBase' },
+  'thigh.R': { src: 'mixamorigRightUpLeg', srcChild: 'mixamorigRightLeg' },
+  'shin.R': { src: 'mixamorigRightLeg', srcChild: 'mixamorigRightFoot' },
+  'foot.R': { src: 'mixamorigRightFoot', srcChild: 'mixamorigRightToeBase' },
+}
+
+/** Source names the retargeter needs besides the mapped bones. */
+export interface SrcNames {
+  hips: string
+  upperLeg: string
+  foot: string
+  /** Weapon socket on the right hand (KayKit has one; Mixamo doesn't). */
+  slot?: string
+}
+const KAYKIT_NAMES: SrcNames = { hips: 'hips', upperLeg: 'upperleg.l', foot: 'foot.l', slot: 'handslot.r' }
+export const MIXAMO_NAMES: SrcNames = { hips: 'mixamorigHips', upperLeg: 'mixamorigLeftUpLeg', foot: 'mixamorigLeftFoot' }
+
 const OUR_CHILD: Partial<Record<BoneName, BoneName>> = {
   hips: 'spine',
   spine: 'chest',
@@ -64,6 +95,9 @@ export class Retargeter {
   readonly handSlotR = new Quaternion()
   /** Hip lift in our rig units from the last apply() (vertical body motion of the clip). */
   hipLift = 0
+  /** The weapon socket's rest rotation, model space (KayKit). */
+  readonly slotRest = new Quaternion()
+  private readonly handDelta = new Quaternion()
 
   private readonly src = new Map<string, Object3D>()
   private readonly srcRestInv = new Map<string, Quaternion>()
@@ -82,6 +116,12 @@ export class Retargeter {
     rest: Record<BoneName, Vector3>,
     spec: RigSpec,
     private readonly map: Partial<Record<BoneName, MapEntry>> = KAYKIT_MAP,
+    private readonly names: SrcNames = KAYKIT_NAMES,
+    /**
+     * For a source without a weapon socket: the socket's rest rotation (model space) taken
+     * from another rig; the socket then turns with this source's right hand.
+     */
+    private readonly slotRestFrom?: Quaternion,
   ) {
     this.mixer = new AnimationMixer(srcRoot)
     srcRoot.updateMatrixWorld(true)
@@ -96,7 +136,8 @@ export class Retargeter {
         }
       }
     }
-    for (const n of ['handslot.r', 'hips', 'upperleg.l', 'foot.l']) {
+    for (const n of [names.slot, names.hips, names.upperLeg, names.foot]) {
+      if (!n) continue
       if (!this.src.has(n)) {
         const o = srcRoot.getObjectByName(PropertyBinding.sanitizeNodeName(n))
         if (o) this.src.set(n, o)
@@ -133,9 +174,11 @@ export class Retargeter {
     // breadth-first so parents are solved before children
     this.order = [...BONE_NAMES].sort((x, y) => depth(bones[x]) - depth(bones[y]))
 
-    const sh = this.src.get('hips')
+    const sh = this.src.get(names.hips)
     if (sh) this.srcHipsRest.copy(sh.getWorldPosition(new Vector3()))
-    const srcLeg = (srcPos('upperleg.l')?.y ?? 0.52) - (srcPos('foot.l')?.y ?? 0.15)
+    const slot = names.slot ? this.src.get(names.slot) : undefined
+    if (slot) this.slotRest.copy(rootInv).multiply(slot.getWorldQuaternion(new Quaternion()))
+    const srcLeg = (srcPos(names.upperLeg)?.y ?? 0.52) - (srcPos(names.foot)?.y ?? 0.15)
     const ourLeg = rest['thigh.L'].y - rest['foot.L'].y
     this.legScale = ourLeg / Math.max(1e-3, srcLeg)
     this.hipsRestLocal.copy(bones.hips.position)
@@ -160,6 +203,7 @@ export class Retargeter {
       const so = m ? this.src.get(m.src) : undefined
       if (m && so) {
         out.copy(rootInv).multiply(so.getWorldQuaternion(this.tq)).multiply(this.srcRestInv.get(m.src)!)
+        if (b === 'hand.R') this.handDelta.copy(out)
         out.multiply(this.align[b])
       } else {
         const p = this.parent[b]
@@ -170,9 +214,10 @@ export class Retargeter {
       if (p) bone.quaternion.copy(this.model[p]).invert().multiply(out)
       else bone.quaternion.copy(out)
     }
-    const slot = this.src.get('handslot.r')
+    const slot = this.names.slot ? this.src.get(this.names.slot) : undefined
     if (slot) this.handSlotR.copy(rootInv).multiply(slot.getWorldQuaternion(this.tq))
-    const sh = this.src.get('hips')
+    else if (this.slotRestFrom) this.handSlotR.copy(this.handDelta).multiply(this.slotRestFrom)
+    const sh = this.src.get(this.names.hips)
     if (sh) {
       sh.getWorldPosition(this.tv).sub(this.srcHipsRest).multiplyScalar(this.legScale)
       this.hipLift = this.tv.y

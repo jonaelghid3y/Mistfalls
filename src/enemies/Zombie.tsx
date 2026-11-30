@@ -21,6 +21,9 @@ import { events } from '../core/events'
 import { registerHittable } from '../combat/hittables'
 import { autoRig, type BoneName } from '../player/autoRig'
 import { ANIM_URL } from '../player/characterDef'
+import { pub } from '../core/paths'
+
+const COMBO_URL = pub('/assets/anims/knight_combo.glb')
 import { playerState } from '../player/playerState'
 import { wrapAngle } from '../player/controller'
 import { burst, eruptDirt } from '../vfx/particles'
@@ -132,6 +135,7 @@ export function Zombie({
   const riseTime = ambush ? RISE_TIME * 0.45 : RISE_TIME
   const gltf = useModel(def.url)
   const animGltf = useModel(ANIM_URL)
+  const comboGltf = useModel(COMBO_URL)
   const body = useRef<RapierRigidBody>(null)
   const visual = useRef<Group>(null)
   const tilt = useRef<Group>(null)
@@ -153,7 +157,16 @@ export function Zombie({
     const { body: geo, prop } = prepareZombieGeometry(raw, def.prep)
     const rigged = autoRig(geo, mat, def.rig)
     let swordHolder: Group | null = null
-    const animator = new ZombieAnimator(skeletonClone(animGltf.scene), animGltf.animations, rigged.bones, rigged.rest, def.rig, def.style)
+    const comboClips = def.combo ? def.combo.map((c) => comboGltf.animations.find((a) => a.name === c.clip)!).filter(Boolean) : []
+    const animator = new ZombieAnimator(
+      skeletonClone(animGltf.scene),
+      animGltf.animations,
+      rigged.bones,
+      rigged.rest,
+      def.rig,
+      def.style,
+      comboClips.length ? { root: skeletonClone(comboGltf.scene), clips: comboClips } : undefined,
+    )
     if (prop) {
       // the sword lay on the ground in the scene: lay its blade along -Y from the grip (the
       // same convention as the player's katana), then the clip's hand socket swings it
@@ -210,7 +223,7 @@ export function Zombie({
     const parts = {} as Record<Part, ReturnType<typeof partGeometry>>
     for (const p of Object.keys(PART_BONES) as Part[]) parts[p] = partGeometry(rigged.mesh.geometry, PART_BONES[p])
     return { rigged, animator, mat, parts, swordHolder, eyes }
-  }, [gltf, animGltf, def])
+  }, [gltf, animGltf, comboGltf, def])
 
   const st = useMemo(
     () => ({
@@ -225,6 +238,7 @@ export function Zombie({
       launch: 0,
       speed: 0,
       attackT: -1,
+      comboStep: 0,
       struck: false,
       cooldown: 1 + Math.random(),
       hitT: -1,
@@ -292,7 +306,7 @@ export function Zombie({
   useEffect(() => {
     return registerHittable({
       id: st.id,
-      material: 'flesh',
+      material: def.kind === 'knight' ? 'metal' : 'flesh',
       radius: def.radius,
       alive: () => st.hp > 0 && st.riseT !== -2,
       position: (out) => out.set(st.pos.x, st.pos.y + def.height * 0.1, st.pos.z),
@@ -315,7 +329,7 @@ export function Zombie({
           st.air = true
           st.airT = 0
           st.attackT = -1
-        } else if (st.downT < 0 && h.damage >= (def.poise ?? 0)) {
+        } else if (st.downT < 0 && h.damage >= (def.poise ?? 0) + (def.combo && st.attackT >= 0 && st.comboStep > 0 ? 3 : 0)) {
           st.hitT = 0
           st.attackT = -1
           st.cooldown = Math.max(st.cooldown, 0.5)
@@ -434,51 +448,75 @@ export function Zombie({
       st.hitT += dt / 0.45
       if (st.hitT >= 1) st.hitT = -1
     } else if (st.attackT >= 0) {
+      // one blow, or the current step of the knight's combo
+      const step = def.combo?.[st.comboStep]
+      const A = {
+        time: step?.time ?? def.attackTime,
+        hitAt: step?.hitAt ?? def.attackHitAt,
+        reach: step?.reach ?? def.reach,
+        slam: step ? step.slam : def.slam,
+        force: step?.force ?? def.force,
+        damage: step?.damage ?? def.damage,
+      }
       const u0 = st.attackT
-      st.attackT += dt / def.attackTime
-      st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * (st.attackT < def.attackHitAt ? 4 : 0))
+      st.attackT += dt / A.time
+      st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * (st.attackT < A.hitAt ? (step ? 6 : 4) : 0))
+      // the wind-up carries it forward into the blow
+      if (step && st.attackT > 0.15 && st.attackT < A.hitAt && dist > 1.0) {
+        vx = Math.sin(st.facing) * step.lunge
+        vz = Math.cos(st.facing) * step.lunge
+      }
       // the knight's sweep: a red crescent and a heavy whoosh just as the blade comes round
-      const lead = def.attackHitAt - 0.05
-      if (def.sweep && u0 < lead && st.attackT >= lead) {
+      const lead = A.hitAt - 0.05
+      if (def.sweep && !A.slam && u0 < lead && st.attackT >= lead) {
         events.emit('slashArc', {
           position: { x: st.pos.x, y: t.y + 0.05, z: st.pos.z },
           facing: st.facing,
-          tilt: 0.12,
-          dir: 1,
-          sweep: def.sweep.deg,
-          radius: def.reach + 0.15,
+          tilt: step?.tilt ?? 0.12,
+          dir: st.comboStep % 2 ? -1 : 1,
+          sweep: step?.arc ?? def.sweep.deg,
+          radius: A.reach + 0.15,
           life: 0.42,
           sweepTime: 0.13,
           color: def.sweep.color,
         })
         zombieSfx.whoosh(st.pos.x, st.pos.z)
       }
-      if (u0 < def.attackHitAt && st.attackT >= def.attackHitAt) {
+      if (u0 < A.hitAt && st.attackT >= A.hitAt) {
         const fx = Math.sin(st.facing)
         const fz = Math.cos(st.facing)
         const ahead = (dx * fx + dz * fz) / Math.max(dist, 1e-3)
         const safe = playerState.invulnerable || playerState.dodging
-        if (def.slam) {
-          // ground slam: the fists hit the street ahead and a shockwave rolls out from there
-          tmp.v.set(st.pos.x + fx * def.reach * 0.8, t.y - def.height * 0.5, st.pos.z + fz * def.reach * 0.8)
-          events.emit('shockRing', { position: { x: tmp.v.x, y: tmp.v.y + 0.05, z: tmp.v.z }, radius: def.slam, life: 0.45 })
+        if (A.slam) {
+          // ground slam: the blow hits the street ahead and a shockwave rolls out from there
+          tmp.v.set(st.pos.x + fx * A.reach * 0.8, t.y - def.height * 0.5, st.pos.z + fz * A.reach * 0.8)
+          events.emit('shockRing', { position: { x: tmp.v.x, y: tmp.v.y + 0.05, z: tmp.v.z }, radius: A.slam, life: 0.45 })
           for (let i = 0; i < 3; i++) burst('stone', tmp.v, Math.random() - 0.5, Math.random() - 0.5, true, tmp.v.y)
+          if (step) zombieSfx.whoosh(st.pos.x, st.pos.z)
           const px = playerState.position.x - tmp.v.x
           const pz = playerState.position.z - tmp.v.z
           const pd = Math.hypot(px, pz)
           // the ground shakes for anyone close, more the nearer the blow
-          addTrauma(0.6 * MathUtils.clamp(1 - pd / (def.slam * 4), 0, 1))
-          if (pd < def.slam && !safe) {
-            const fall = 1 - 0.5 * (pd / def.slam)
-            playerState.hitBy = { dirX: pd > 1e-3 ? px / pd : fx, dirZ: pd > 1e-3 ? pz / pd : fz, force: def.force * fall, damage: def.damage }
+          addTrauma(0.6 * MathUtils.clamp(1 - pd / (A.slam * 4), 0, 1))
+          if (pd < A.slam && !safe) {
+            const fall = 1 - 0.5 * (pd / A.slam)
+            playerState.hitBy = { dirX: pd > 1e-3 ? px / pd : fx, dirZ: pd > 1e-3 ? pz / pd : fz, force: A.force * fall, damage: A.damage }
           }
-        } else if (dist < def.reach + 0.35 && ahead > (def.sweep?.cone ?? 0.5) && !safe) {
-          playerState.hitBy = { dirX: dx / Math.max(dist, 1e-3), dirZ: dz / Math.max(dist, 1e-3), force: def.force, damage: def.damage }
+        } else if (dist < A.reach + 0.35 && ahead > (def.sweep?.cone ?? 0.5) && !safe) {
+          playerState.hitBy = { dirX: dx / Math.max(dist, 1e-3), dirZ: dz / Math.max(dist, 1e-3), force: A.force, damage: A.damage }
         }
       }
       if (st.attackT >= 1) {
-        st.attackT = -1
-        st.cooldown = 1.2 + Math.random() * 0.8
+        if (step && st.comboStep < def.combo!.length - 1 && dist < A.reach * 1.8 && playerState.health > 0) {
+          // you're still in reach: the next blow follows straight on
+          st.comboStep++
+          st.attackT = 0
+          zombieSfx.attack(def.kind, t.x, t.z)
+        } else {
+          st.attackT = -1
+          st.cooldown = step ? 1.8 + Math.random() * 0.8 : 1.2 + Math.random() * 0.8
+          st.comboStep = 0
+        }
       }
     } else if (st.screamT >= 0) {
       // the scream: stops dead, eyes flare, a shriek you can see; then it comes for you
@@ -582,6 +620,7 @@ export function Zombie({
         zombieSfx.attack(def.kind, t.x, t.z)
       } else if (dist < def.reach && st.cooldown === 0 && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.6) {
         st.attackT = 0
+        st.comboStep = 0
         zombieSfx.attack(def.kind, t.x, t.z)
       } else if (dist > def.reach * 0.75) {
         // surge and stall with the lurch, so a group never moves in lockstep
@@ -623,7 +662,9 @@ export function Zombie({
     const frozen = gameLoop.isFrozen(st.id)
     anim.frozen = frozen
     anim.speed = st.speed
-    anim.attack = st.throwT >= 0 ? st.throwT : st.attackT
+    const comboOn = !!def.combo && st.attackT >= 0 && st.throwT < 0
+    anim.attack = st.throwT >= 0 ? st.throwT : comboOn ? -1 : st.attackT
+    anim.combo = comboOn ? { step: st.comboStep, u: st.attackT } : undefined
     anim.roar = st.screamT
     anim.hit = st.hitT
     anim.dead = st.deadT
@@ -632,8 +673,8 @@ export function Zombie({
     if (!ZOMBIE_REST && st.riseT !== -2) built.animator.update(dt, anim)
     if (built.swordHolder) {
       // follow the clip's weapon socket, as the player's katana does
-      const rt = built.animator.rt
-      built.swordHolder.quaternion.copy(tmp.q.copy(rt.model['hand.R']).invert()).multiply(rt.handSlotR).multiply(SOCKET_FIX)
+      const hs = built.animator.handSlot()
+      built.swordHolder.quaternion.copy(tmp.q.copy(hs.hand).invert()).multiply(hs.slot).multiply(SOCKET_FIX)
     }
     const ro = st.rock
     const rm = rockMesh.current

@@ -3,9 +3,10 @@
  * auto-rig, with a shamble layer on top that makes them zombies: a slow, swaying, lurching
  * walk with a dragged foot, a hunched spine, a lolling head and arms reaching for you.
  */
-import { MathUtils, Quaternion, Euler, type AnimationAction, type AnimationClip, type Bone, type Object3D, type Vector3 } from 'three'
+import { MathUtils, Quaternion, Euler, Vector3, type AnimationAction, type AnimationClip, type Bone, type Object3D } from 'three'
+import { BONE_NAMES } from '../player/autoRig'
 import type { BoneName, RigSpec } from '../player/autoRig'
-import { Retargeter } from '../player/retarget'
+import { MIXAMO_MAP, MIXAMO_NAMES, Retargeter } from '../player/retarget'
 
 export interface ShambleStyle {
   /** Walk clip playback rate (1 = KayKit's own pace). */
@@ -45,6 +46,14 @@ export interface ZombieAnimIn {
   frozen: boolean
   /** 0..1 through a scream (head thrown back, arms flung wide), or -1. */
   roar?: number
+  /** A step of a Mixamo combo (knight): which clip, and 0..1 through it; or undefined. */
+  combo?: { step: number; u: number }
+}
+
+/** Extra Mixamo clips played through their own retargeter (the knight's great-sword combo). */
+export interface ComboSource {
+  root: Object3D
+  clips: AnimationClip[]
 }
 
 const CLIP = { idle: 'Idle', walk: 'Walking_A', hit: 'Hit_A', death: 'Death_A' }
@@ -61,8 +70,14 @@ export class ZombieAnimator {
   private attackW = 0
   private hitW = 0
   private deadW = 0
+  private comboW = 0
+  private readonly combo: Retargeter | null = null
+  private readonly comboActs: AnimationAction[] = []
+  private readonly saved = {} as Record<BoneName, Quaternion>
+  private readonly savedHips = new Vector3()
   private time = Math.random() * 10
   private readonly q = new Quaternion()
+  private readonly tq = new Quaternion()
   private readonly e = new Euler(0, 0, 0, 'YXZ')
   /** Body sway for the root (applied by the component): side lean and bob. */
   readonly root = { lean: 0, bob: 0 }
@@ -74,8 +89,20 @@ export class ZombieAnimator {
     rest: Record<BoneName, Vector3>,
     spec: RigSpec,
     private readonly style: ShambleStyle,
+    comboSrc?: ComboSource,
   ) {
     this.rt = new Retargeter(srcRoot, bones, rest, spec)
+    if (comboSrc) {
+      this.combo = new Retargeter(comboSrc.root, bones, rest, spec, MIXAMO_MAP, MIXAMO_NAMES, this.rt.slotRest)
+      for (const c of comboSrc.clips) {
+        const a = this.combo.clip(c)
+        a.play()
+        a.timeScale = 0
+        a.setEffectiveWeight(0)
+        this.comboActs.push(a)
+      }
+      for (const b of BONE_NAMES) this.saved[b] = new Quaternion()
+    }
     for (const n of [CLIP.idle, CLIP.walk, CLIP.hit, CLIP.death, style.attackClip]) {
       const c = clips.find((x) => x.name === n)
       if (!c || this.actions.has(n)) continue
@@ -99,6 +126,7 @@ export class ZombieAnimator {
     this.walkW += ((moving ? 1 : 0) - this.walkW) * ease(5, tdt)
     this.attackW += ((a.attack >= 0 ? 1 : 0) - this.attackW) * ease(a.attack >= 0 ? 18 : 6, tdt)
     this.hitW += ((a.hit >= 0 ? 1 : 0) - this.hitW) * ease(a.hit >= 0 ? 30 : 8, tdt)
+    this.comboW += ((a.combo ? 1 : 0) - this.comboW) * ease(a.combo ? 20 : 7, tdt)
     const lying = a.dead >= 0 || a.down >= 0
     this.deadW += ((lying ? 1 : 0) - this.deadW) * ease(lying ? 14 : 6, tdt)
 
@@ -134,9 +162,28 @@ export class ZombieAnimator {
       for (const b of PULL_LEGS) this.bones[b].quaternion.slerp(this.q.identity(), pull * 0.6)
       this.rt.settleHips(pull)
     }
+    // the combo: the Mixamo swing laid over everything else
+    if (this.combo && this.comboW > 0.01) {
+      for (const b of BONE_NAMES) this.saved[b].copy(this.bones[b].quaternion)
+      this.savedHips.copy(this.bones.hips.position)
+      if (a.combo) {
+        this.comboActs.forEach((act, i) => {
+          act.setEffectiveWeight(i === a.combo!.step ? 1 : 0)
+          if (i === a.combo!.step) act.time = act.getClip().duration * MathUtils.clamp(a.combo!.u, 0, 0.999)
+        })
+      }
+      this.combo.mixer.update(0)
+      this.combo.apply()
+      const w = this.comboW * (1 - this.deadW)
+      for (const b of BONE_NAMES) this.bones[b].quaternion.copy(this.saved[b]).slerp(this.tq.copy(this.bones[b].quaternion), w)
+      // keep the zombie's own footing: only the clip's crouch and rise, no sliding
+      const hy = this.bones.hips.position.y
+      this.bones.hips.position.copy(this.savedHips)
+      this.bones.hips.position.y = MathUtils.lerp(this.savedHips.y, hy, w)
+    }
 
     // ---- the shamble layer (fades out while lying, attacking or flinching) ----
-    const sh = (1 - this.deadW) * (1 - this.attackW * 0.8) * (1 - this.hitW * 0.6)
+    const sh = (1 - this.deadW) * (1 - this.attackW * 0.8) * (1 - this.hitW * 0.6) * (1 - this.comboW * 0.92)
     if (sh < 0.01) {
       this.root.lean = 0
       this.root.bob = 0
@@ -178,6 +225,12 @@ export class ZombieAnimator {
     q.copy(this.q.identity().slerp(q, 1 - 0.55 * mw))
     this.mul(`foot.${drag}`, 0.45 * mw, 0, 0)
     this.mul(`thigh.${drag}`, 0, st.limp * -0.15 * mw, 0)
+  }
+
+  /** The right hand's model rotation and its weapon socket, from whichever animation leads. */
+  handSlot(): { hand: Quaternion; slot: Quaternion } {
+    const r = this.combo && this.comboW > 0.5 ? this.combo : this.rt
+    return { hand: r.model['hand.R'], slot: r.handSlotR }
   }
 
   private mul(b: BoneName, x: number, y: number, z: number) {
