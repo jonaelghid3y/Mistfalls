@@ -17,12 +17,8 @@ export function Hud() {
     let raf = 0
     let lastHp = -1
     let deaths = playerState.deaths
-    let diedT = 99
-    let last = performance.now()
     const tick = () => {
       const now = performance.now()
-      const dt = (now - last) / 1000
-      last = now
       const hp = playerState.health
       if (hp !== lastHp) {
         hearts.current.forEach((el, i) => {
@@ -48,9 +44,7 @@ export function Hud() {
       }
       if (playerState.deaths !== deaths) {
         deaths = playerState.deaths
-        diedT = 0
       }
-      diedT += dt
       // (the game-over screen tells you now)
       if (died.current) died.current.style.opacity = '0'
       raf = requestAnimationFrame(tick)
