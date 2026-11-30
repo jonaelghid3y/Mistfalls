@@ -54,7 +54,7 @@ interface Props {
 }
 
 export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.PI }: Props) {
-  const { world } = useRapier()
+  const { world, rapier } = useRapier()
   const body = useRef<RapierRigidBody>(null)
   const collider = useRef<RapierCollider>(null)
   const visual = useRef<Group>(null)
@@ -96,6 +96,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       facing: spawnFacing,
       prevFacing: spawnFacing,
       grounded: true,
+      floorSeen: false,
       airTime: 0,
       mode: 'move' as 'move' | 'dodge' | 'attack' | 'charge' | 'blink' | 'stunned',
       attack: null as AttackClip | null,
@@ -296,6 +297,13 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     const col = collider.current
     const rb = body.current
     if (dt === 0 || !c || !col || !rb) return
+    // Hold still until the physics world can see the floor: a freshly built world answers
+    // queries only after its first step, and the player would drop through the decks.
+    if (!s.floorSeen) {
+      const hit = world.castRay(new rapier.Ray(s.pos, { x: 0, y: -1, z: 0 }), 50, true, undefined, undefined, col)
+      if (!hit) return
+      s.floorSeen = true
+    }
     const m = def.movement
     tickCooldowns(dt)
     s.ghost = false

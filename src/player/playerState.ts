@@ -37,3 +37,6 @@ export const playerState = {
   /** Counts deaths (HUD message). */
   deaths: 0,
 }
+
+// dev aid: headless tests read the player's state
+if (import.meta.env.DEV) (window as unknown as { __ps: typeof playerState }).__ps = playerState

@@ -9,6 +9,7 @@
  *   the way the camera jumps in immediately (never clips) and eases back out slowly.
  * - Trauma-based shake (`addTrauma`), FOV kick while sprinting.
  */
+import { CAMERA_GROUPS } from '../world/groups'
 import { useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
@@ -112,7 +113,7 @@ export function FollowCamera() {
         max,
         true,
         rapier.QueryFilterFlags.EXCLUDE_SENSORS | rapier.QueryFilterFlags.EXCLUDE_DYNAMIC,
-        undefined,
+        CAMERA_GROUPS, // the invisible forest walls don't push the camera in
         undefined,
         exclude,
       )

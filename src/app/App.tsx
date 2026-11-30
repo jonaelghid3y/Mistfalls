@@ -14,7 +14,8 @@ import { TestLevel } from '../debug/TestLevel'
 import { Player } from '../player/Player'
 import { FollowCamera } from '../camera/FollowCamera'
 import { Village } from '../world/Village'
-import { VILLAGE_SPAWN } from '../world/layout'
+import { VILLAGE_SPAWN, VILLAGE_SPAWN_FACING } from '../world/layout'
+import { standHeight } from '../world/level'
 import { PostFX } from '../world/PostFX'
 import { SlashArcs } from '../vfx/SlashArcs'
 import { Craters } from '../vfx/Craters'
@@ -105,7 +106,7 @@ export function App() {
       <Canvas
         shadows={{ type: PCFShadowMap }}
         dpr={[preset.dpr, Math.min(window.devicePixelRatio, 2) * preset.dpr]}
-        camera={{ fov: 50, near: 0.1, far: 250, position: [0, 4, 9] }}
+        camera={{ fov: 50, near: 0.1, far: PARAMS.has('nofog') ? 400 : 90, position: [0, 4, 9] }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         onCreated={({ gl }) => {
           gl.toneMapping = ACESFilmicToneMapping
@@ -122,12 +123,18 @@ export function App() {
               <Player
                 spawn={
                   SPAWN_OVERRIDE
-                    ? [SPAWN_OVERRIDE[0], 0, SPAWN_OVERRIDE[1]]
+                    ? [SPAWN_OVERRIDE[0], standHeight(SPAWN_OVERRIDE[0], SPAWN_OVERRIDE[1]) + 0.05, SPAWN_OVERRIDE[1]]
                     : LEVEL === 'test'
                       ? [0, 0, 0]
                       : VILLAGE_SPAWN
                 }
-                spawnFacing={PARAMS.has('face') ? Number(PARAMS.get('face')) : undefined}
+                spawnFacing={
+                  PARAMS.has('face')
+                    ? Number(PARAMS.get('face'))
+                    : LEVEL === 'village' && !SPAWN_OVERRIDE
+                      ? VILLAGE_SPAWN_FACING
+                      : undefined
+                }
               />
               <FollowCamera />
               <Particles />

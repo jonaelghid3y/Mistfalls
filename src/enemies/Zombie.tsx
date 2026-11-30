@@ -530,7 +530,8 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     anim.hit = st.hitT
     anim.dead = st.deadT
     anim.down = st.air ? 0.2 + Math.min(0.5, st.airT) : st.downT < 0 ? -1 : st.downT < 1.2 ? Math.min(1, 0.7 + st.downT) : 1 + (st.downT - 1.2)
-    if (!ZOMBIE_REST) built.animator.update(dt, anim)
+    // buried ones cost nothing: no pose, no skinned draw
+    if (!ZOMBIE_REST && st.riseT !== -2) built.animator.update(dt, anim)
     if (built.swordHolder) {
       // follow the clip's weapon socket, as the player's katana does
       const rt = built.animator.rt
@@ -590,6 +591,7 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     if (g) {
       // facing lives on the tilt group, so leans and tumbles are relative to the body
       g.rotation.y = 0
+      g.visible = st.riseT !== -2
       let sinkY = st.deadT > 4 ? -Math.min(1, (st.deadT - 4) / 2) * def.height * 0.6 : 0
       if (st.riseT === -2) sinkY = -def.height * 1.2
       else if (st.riseT >= 0) {

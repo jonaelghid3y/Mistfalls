@@ -14,3 +14,6 @@ export const cameraState = {
 export function addTrauma(amount: number): void {
   cameraState.trauma = Math.min(1, cameraState.trauma + amount)
 }
+
+// dev aid: headless tests read the camera
+if (import.meta.env.DEV) Object.assign(window, { __cam: cameraState })
