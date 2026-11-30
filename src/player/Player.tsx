@@ -1,0 +1,526 @@
+/**
+ * The player: Rapier kinematic character controller driven by the fixed-step loop,
+ * rendered with interpolation. See docs/04-implementationsspecar.md M1.
+ */
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import {
+  CapsuleCollider,
+  RigidBody,
+  useRapier,
+  type RapierCollider,
+  type RapierRigidBody,
+} from '@react-three/rapier'
+import type { KinematicCharacterController } from '@dimforge/rapier3d-compat'
+import { useControls, folder } from 'leva'
+import { Group, MathUtils, Vector3 } from 'three'
+import { gameLoop } from '../core/loop'
+import { input } from '../core/input'
+import { useFixedStep } from '../core/useFixedStep'
+import { cameraState, addTrauma } from '../camera/cameraState'
+import { WANDERER, type CharacterDef } from './characterDef'
+import { ATTACKS, type AttackClip, type AttackId } from './attacks'
+import type { AnimInput } from './procAnim'
+import { CharacterModel } from './CharacterModel'
+import { combatState } from './combatState'
+import { assistFacing, findTargetsInArc } from '../combat/combat'
+import type { Hittable } from '../combat/hittables'
+import { events } from '../core/events'
+import { sfx } from '../audio/sfx'
+import {
+  approachFactor,
+  cameraRelative,
+  dodgeSpeed,
+  facingFromDir,
+  rotateToward,
+  spendStamina,
+  updateStamina,
+  wrapAngle,
+} from './controller'
+import { playerState } from './playerState'
+import { PlaceholderBody, type BodyAnim } from './PlaceholderBody'
+import { StaminaRing } from './StaminaRing'
+
+const PLAYER_ID = 'player'
+const DEG = Math.PI / 180
+
+interface Props {
+  def?: CharacterDef
+  spawn?: [number, number, number]
+  spawnFacing?: number
+}
+
+export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.PI }: Props) {
+  const { world } = useRapier()
+  const body = useRef<RapierRigidBody>(null)
+  const collider = useRef<RapierCollider>(null)
+  const visual = useRef<Group>(null)
+  const controller = useRef<KinematicCharacterController | null>(null)
+
+  const halfHeight = def.height / 2 - def.radius
+  const centerY = def.height / 2
+
+  // Live tuning (debug panel). Defaults come from the character definition.
+  const t = useControls('Player', {
+    movement: folder(
+      {
+        runSpeed: { value: def.movement.runSpeed, min: 1, max: 10, step: 0.1 },
+        sprintSpeed: { value: def.movement.sprintSpeed, min: 1, max: 12, step: 0.1 },
+        accelTime: { value: def.movement.accelTime, min: 0.02, max: 0.6, step: 0.01 },
+        decelTime: { value: def.movement.decelTime, min: 0.02, max: 0.6, step: 0.01 },
+        turnRate: { value: def.movement.turnRate, min: 180, max: 1440, step: 10 },
+        gravity: { value: def.movement.gravity, min: 5, max: 60, step: 1 },
+      },
+      { collapsed: true },
+    ),
+    roll: folder(
+      {
+        rollTime: { value: def.movement.dodge.duration, min: 0.2, max: 1, step: 0.01 },
+        rollDistance: { value: def.movement.dodge.distance, min: 1, max: 8, step: 0.1 },
+      },
+      { collapsed: true },
+    ),
+  })
+
+  const sim = useMemo(
+    () => ({
+      pos: new Vector3(spawn[0], spawn[1] + centerY + 0.05, spawn[2]),
+      prev: new Vector3(spawn[0], spawn[1] + centerY + 0.05, spawn[2]),
+      spawn: new Vector3(spawn[0], spawn[1] + centerY + 0.05, spawn[2]),
+      vel: new Vector3(),
+      vy: 0,
+      facing: spawnFacing,
+      prevFacing: spawnFacing,
+      grounded: true,
+      airTime: 0,
+      mode: 'move' as 'move' | 'dodge' | 'attack' | 'charge',
+      attack: null as AttackClip | null,
+      attackT: 0,
+      attackPower: 1,
+      comboQueued: false,
+      swung: false,
+      hitIds: new Set<string>(),
+      charge: 0,
+      chargeT: 0,
+      chargedCue: false,
+      dodgeT: 0,
+      dodgeDir: { x: 0, y: 0 },
+      stamina: { value: def.movement.stamina.max, sinceUse: 10 },
+      sprinting: false,
+      landed: 0,
+      skid: 0,
+      accel: 0,
+    }),
+    // spawn is a tuple literal; only the definition matters for identity
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [def],
+  )
+
+  const anim = useRef<BodyAnim & AnimInput>({
+    attack: null,
+    attackT: 0,
+    charge: 0,
+    frozen: false,
+    speed: 0,
+    speed01: 0,
+    grounded: true,
+    dodge: -1,
+    landed: 0,
+    lean: 0,
+    turn: 0,
+    skid: 0,
+    sprint: false,
+  })
+
+  // Character controller lifetime
+  useEffect(() => {
+    const c = world.createCharacterController(0.02)
+    c.setUp({ x: 0, y: 1, z: 0 })
+    c.enableAutostep(def.stepHeight, 0.15, false)
+    c.enableSnapToGround(0.35)
+    c.setMaxSlopeClimbAngle(def.maxSlopeDeg * DEG)
+    c.setMinSlopeSlideAngle((def.maxSlopeDeg + 5) * DEG)
+    c.setSlideEnabled(true)
+    c.setApplyImpulsesToDynamicBodies(true)
+    c.setCharacterMass(40)
+    controller.current = c
+    cameraState.yaw = spawnFacing + Math.PI // camera behind the player
+    return () => {
+      world.removeCharacterController(c)
+      controller.current = null
+    }
+  }, [world, def, spawnFacing])
+
+  useEffect(() => {
+    if (body.current) playerState.bodyHandle = body.current.handle
+  })
+
+  const tmp = useMemo(
+    () => ({ move: { x: 0, y: 0 }, wish: { x: 0, y: 0 }, targets: [] as Hittable[], tp: new Vector3() }),
+    [],
+  )
+
+  /** Start an attack clip: face the wished direction (or a nearby enemy) and commit. */
+  const startAttack = (id: AttackId, wishX: number, wishZ: number, moving: boolean, power = 1) => {
+    const s = sim
+    const clip = ATTACKS[id]
+    s.mode = 'attack'
+    s.attack = clip
+    s.attackT = 0
+    s.attackPower = power
+    s.comboQueued = false
+    s.swung = false
+    s.hitIds.clear()
+    let f = moving ? facingFromDir(wishX, wishZ) : s.facing
+    const assist = assistFacing(s.pos, f, 60, clip.range + 1)
+    if (assist !== null) f = assist
+    s.facing = f
+    if (id !== 'runSlash') s.vel.multiplyScalar(0.2)
+  }
+
+  const startDodge = (wishX: number, wishZ: number, moving: boolean) => {
+    const s = sim
+    spendStamina(s.stamina, def.movement.dodge.cost)
+    s.mode = 'dodge'
+    s.attack = null
+    s.charge = 0
+    s.dodgeT = 0
+    if (moving) {
+      s.dodgeDir.x = wishX
+      s.dodgeDir.y = wishZ
+    } else {
+      s.dodgeDir.x = Math.sin(s.facing)
+      s.dodgeDir.y = Math.cos(s.facing)
+    }
+    sfx.roll()
+  }
+
+  useFixedStep(() => {
+    const s = sim
+    s.prev.copy(s.pos)
+    s.prevFacing = s.facing
+    const dt = gameLoop.entityDelta(PLAYER_ID)
+    const c = controller.current
+    const col = collider.current
+    const rb = body.current
+    if (dt === 0 || !c || !col || !rb) return
+    const m = def.movement
+
+    // ---- intent ----
+    input.move(tmp.move)
+    const mag = Math.min(1, Math.hypot(tmp.move.x, tmp.move.y))
+    cameraRelative(tmp.move, cameraState.yaw, tmp.wish)
+    const moving = mag > 0.01
+    let wishX = 0
+    let wishZ = 0
+    if (moving) {
+      const l = Math.hypot(tmp.wish.x, tmp.wish.y)
+      wishX = tmp.wish.x / l
+      wishZ = tmp.wish.y / l
+    }
+
+    const prevVx = s.vel.x
+    const prevVz = s.vel.z
+
+    // ---- roll ----
+    if (s.mode === 'dodge') {
+      s.dodgeT += dt
+      const sp = dodgeSpeed(s.dodgeT, t.rollTime, t.rollDistance)
+      s.vel.x = s.dodgeDir.x * sp
+      s.vel.z = s.dodgeDir.y * sp
+      // Allow slight steering during the roll so it never feels on rails.
+      if (moving) {
+        const target = facingFromDir(wishX, wishZ)
+        const cur = facingFromDir(s.dodgeDir.x, s.dodgeDir.y)
+        const a = rotateToward(cur, target, 90 * DEG * dt)
+        s.dodgeDir.x = Math.sin(a)
+        s.dodgeDir.y = Math.cos(a)
+      }
+      s.facing = rotateToward(s.facing, facingFromDir(s.dodgeDir.x, s.dodgeDir.y), 1440 * DEG * dt)
+      if (s.dodgeT >= t.rollTime) {
+        s.mode = 'move'
+        // Come out of the roll already running if the player holds a direction.
+        const exit = moving ? t.runSpeed * mag * 0.85 : 0
+        s.vel.x = s.dodgeDir.x * exit
+        s.vel.z = s.dodgeDir.y * exit
+      }
+    } else if (
+      s.grounded &&
+      (s.mode === 'move' || s.mode === 'charge' || (s.mode === 'attack' && s.attack && s.attackT / s.attack.duration >= s.attack.canCancel)) &&
+      input.peek('dodge') &&
+      s.stamina.value >= m.dodge.cost
+    ) {
+      input.consume('dodge')
+      startDodge(wishX, wishZ, moving)
+    }
+
+    // ---- start attacks (from free movement) ----
+    if (s.mode === 'move' && s.grounded) {
+      if (input.consume('attackLight')) {
+        const fast = s.sprinting && Math.hypot(s.vel.x, s.vel.z) > t.runSpeed * 1.05
+        startAttack(fast ? 'runSlash' : 'light1', wishX, wishZ, moving)
+      } else if (input.consume('kick')) {
+        startAttack('kick', wishX, wishZ, moving)
+      } else if (input.consume('attackHeavy') || input.isDown('attackHeavy')) {
+        s.mode = 'charge'
+        s.chargeT = 0
+        s.charge = 0
+        s.chargedCue = false
+      }
+    }
+
+    // ---- heavy charge: hold to power up, release to spin ----
+    if (s.mode === 'charge') {
+      s.chargeT += dt
+      s.charge = Math.min(1, s.chargeT / 0.7)
+      if (s.charge >= 1 && !s.chargedCue) {
+        s.chargedCue = true
+        sfx.charged()
+      }
+      // creep slowly while charging, facing the stick
+      if (moving) s.facing = rotateToward(s.facing, facingFromDir(wishX, wishZ), 360 * DEG * dt)
+      const k = approachFactor(dt, 0.12)
+      s.vel.x += (wishX * 1.1 * mag - s.vel.x) * k
+      s.vel.z += (wishZ * 1.1 * mag - s.vel.z) * k
+      if (!input.isDown('attackHeavy') && s.chargeT > 0.08) {
+        const power = 0.55 + 0.45 * s.charge + (s.charge >= 1 ? 0.25 : 0)
+        s.charge = 0
+        startAttack('heavy', wishX, wishZ, false, power)
+      }
+    }
+
+    // ---- attack in progress ----
+    if (s.mode === 'attack' && s.attack) {
+      const clip = s.attack
+      s.attackT += dt
+      const u = s.attackT / clip.duration
+      // buffer the next light press for the combo
+      if (clip.next && u > 0.12 && input.consume('attackLight')) s.comboQueued = true
+      if (clip.next && s.comboQueued && u >= (clip.canCombo ?? 1)) {
+        startAttack(clip.next, wishX, wishZ, moving)
+      } else {
+        // lunge: constant speed across the lunge window, otherwise brake hard
+        const win = (clip.lungeEnd - clip.lungeStart) * clip.duration
+        const fx = Math.sin(s.facing)
+        const fz = Math.cos(s.facing)
+        if (u >= clip.lungeStart && u < clip.lungeEnd && win > 0) {
+          const sp = clip.lunge / win
+          s.vel.x = fx * sp
+          s.vel.z = fz * sp
+        } else {
+          const k = approachFactor(dt, 0.08)
+          s.vel.x -= s.vel.x * k
+          s.vel.z -= s.vel.z * k
+        }
+        if (!s.swung && u >= clip.hitStart - 0.08) {
+          s.swung = true
+          sfx.swing(clip.heavy)
+        }
+        // active window: test the arc, each target once per swing
+        if (u >= clip.hitStart && u <= clip.hitEnd) {
+          const reach = clip.range * (clip.heavy ? Math.min(1.2, 0.85 + s.attackPower * 0.25) : 1)
+          findTargetsInArc(s.pos, s.facing, reach, clip.arc, tmp.targets)
+          let landed = false
+          for (const h of tmp.targets) {
+            if (s.hitIds.has(h.id)) continue
+            s.hitIds.add(h.id)
+            h.position(tmp.tp)
+            let dx = tmp.tp.x - s.pos.x
+            let dz = tmp.tp.z - s.pos.z
+            const l = Math.hypot(dx, dz) || 1
+            dx /= l
+            dz /= l
+            const p = s.attackPower
+            h.onHit({
+              attacker: PLAYER_ID,
+              dirX: dx,
+              dirZ: dz,
+              damage: clip.damage * p,
+              knockback: clip.knockback * p,
+              lift: clip.lift,
+              heavy: clip.heavy,
+              hitStopMs: clip.hitStopMs,
+            })
+            gameLoop.localFreeze(h.id, clip.hitStopMs * (clip.heavy ? p : 1))
+            events.emit('hit', {
+              attacker: PLAYER_ID,
+              target: h.id,
+              damage: clip.damage * p,
+              knockback: clip.knockback * p,
+              heavy: clip.heavy,
+              material: h.material,
+              point: { x: tmp.tp.x - dx * h.radius * 0.6, y: tmp.tp.y, z: tmp.tp.z - dz * h.radius * 0.6 },
+              normal: { x: -dx, y: 0, z: -dz },
+            })
+            sfx.hit(h.material, clip.heavy)
+            landed = true
+          }
+          if (landed) {
+            gameLoop.localFreeze(PLAYER_ID, clip.hitStopMs * (clip.heavy ? s.attackPower : 1))
+            addTrauma(clip.trauma * (clip.heavy ? s.attackPower : 1))
+          }
+        }
+        if (u >= 1) {
+          s.mode = 'move'
+          s.attack = null
+        } else if (u >= clip.canCancel && moving && !s.comboQueued) {
+          // walking out of the recovery feels responsive
+          s.mode = 'move'
+          s.attack = null
+        }
+      }
+    }
+
+    // ---- locomotion ----
+    if (s.mode === 'move') {
+      s.sprinting = updateStamina(s.stamina, m.stamina, input.isDown('sprint'), moving, dt)
+      const targetSpeed = (s.sprinting ? t.sprintSpeed : t.runSpeed) * mag
+      const speed = Math.hypot(s.vel.x, s.vel.z)
+
+      if (moving) {
+        const targetFacing = facingFromDir(wishX, wishZ)
+        const turn = Math.abs(wrapAngle(targetFacing - s.facing))
+        // Sharp reversal at speed: quick skid-pivot instead of a wide, floaty arc.
+        if (turn > m.pivotAngle * DEG && speed > t.runSpeed * 0.6 && s.grounded) {
+          s.vel.multiplyScalar(0.25)
+          s.skid = 1
+          s.facing = rotateToward(s.facing, targetFacing, t.turnRate * 2 * DEG * dt)
+        } else {
+          s.facing = rotateToward(s.facing, targetFacing, t.turnRate * DEG * dt)
+        }
+        const k = approachFactor(dt, s.grounded ? t.accelTime : t.accelTime * 3)
+        s.vel.x += (wishX * targetSpeed - s.vel.x) * k
+        s.vel.z += (wishZ * targetSpeed - s.vel.z) * k
+      } else {
+        const k = approachFactor(dt, s.grounded ? t.decelTime : t.decelTime * 4)
+        if (speed > t.runSpeed * 0.7 && s.grounded) s.skid = Math.max(s.skid, 0.6)
+        s.vel.x -= s.vel.x * k
+        s.vel.z -= s.vel.z * k
+        if (Math.hypot(s.vel.x, s.vel.z) < 0.02) s.vel.set(0, 0, 0)
+      }
+    } else {
+      s.sprinting = false
+      if (s.mode === 'dodge') s.stamina.sinceUse = 0
+      else updateStamina(s.stamina, m.stamina, false, false, dt)
+    }
+    s.skid = Math.max(0, s.skid - dt * 4)
+
+    // ---- gravity ----
+    if (s.grounded && s.vy <= 0) s.vy = -2
+    else s.vy = Math.max(-m.maxFallSpeed, s.vy - t.gravity * dt)
+
+    // ---- collide & slide ----
+    const fallSpeed = -s.vy
+    c.computeColliderMovement(col, { x: s.vel.x * dt, y: s.vy * dt, z: s.vel.z * dt })
+    const mv = c.computedMovement()
+    const wasGrounded = s.grounded
+    s.grounded = c.computedGrounded()
+    s.pos.x += mv.x
+    s.pos.y += mv.y
+    s.pos.z += mv.z
+
+    // Lose speed into walls so it never builds up invisibly.
+    if (s.mode === 'move') {
+      const ax = mv.x / dt
+      const az = mv.z / dt
+      if (Math.hypot(ax, az) < Math.hypot(s.vel.x, s.vel.z) - 0.05) {
+        s.vel.x = ax
+        s.vel.z = az
+      }
+    }
+
+    if (s.grounded) {
+      if (!wasGrounded && s.airTime > 0.12) {
+        s.landed = MathUtils.clamp(fallSpeed / 14, 0.15, 1)
+        if (s.landed > 0.5) addTrauma(0.12 * s.landed)
+      }
+      s.airTime = 0
+      if (s.vy < 0) s.vy = -2
+    } else {
+      s.airTime += dt
+    }
+    if (mv.y > -0.0001 && s.vy > 0) s.vy = 0
+
+    // Fell out of the world: back to spawn.
+    if (s.pos.y < -20) {
+      s.pos.copy(s.spawn)
+      s.prev.copy(s.spawn)
+      s.vel.set(0, 0, 0)
+      s.vy = 0
+    }
+
+    rb.setTranslation(s.pos, true)
+    world.propagateModifiedBodyPositionsToColliders()
+
+    // accel signal for lean (m/s² along facing)
+    const fx = Math.sin(s.facing)
+    const fz = Math.cos(s.facing)
+    const ax = (s.vel.x - prevVx) / dt
+    const az = (s.vel.z - prevVz) / dt
+    s.accel += ((ax * fx + az * fz) / 30 - s.accel) * approachFactor(dt, 0.15)
+  }, 10)
+
+  useFrame((_, delta) => {
+    const s = sim
+    const a = gameLoop.alpha
+    const g = visual.current
+    if (!g) return
+    playerState.position.lerpVectors(s.prev, s.pos, a)
+    playerState.feet.copy(playerState.position).setY(playerState.position.y - centerY)
+    const facing = s.prevFacing + wrapAngle(s.facing - s.prevFacing) * a
+    playerState.facing = facing
+    playerState.velocity.set(s.vel.x, s.vy, s.vel.z)
+    playerState.speed = Math.hypot(s.vel.x, s.vel.z)
+    playerState.grounded = s.grounded
+    playerState.sprinting = s.sprinting
+    playerState.dodging = s.mode === 'dodge'
+    playerState.invulnerable = s.mode === 'dodge' && s.dodgeT < def.movement.dodge.iFrames
+    playerState.stamina = s.stamina.value
+    playerState.staminaMax = def.movement.stamina.max
+
+    g.position.copy(playerState.feet)
+    g.rotation.y = facing
+
+    const an = anim.current
+    an.speed = playerState.speed
+    an.speed01 = MathUtils.clamp(playerState.speed / t.sprintSpeed, 0, 1)
+    an.grounded = s.grounded || s.airTime < 0.1
+    an.dodge = s.mode === 'dodge' ? s.dodgeT / t.rollTime : -1
+    an.sprint = s.sprinting
+    an.skid = s.skid
+    an.attack = s.mode === 'attack' && s.attack ? s.attack.id : null
+    an.attackT = s.attack ? s.attackT : 0
+    an.charge = s.mode === 'charge' ? Math.max(0.02, s.charge) : 0
+    an.frozen = gameLoop.isFrozen(PLAYER_ID)
+    combatState.attack = an.attack
+    combatState.attackU = s.attack ? s.attackT / s.attack.duration : 0
+    combatState.charge = an.charge
+    an.lean += (MathUtils.clamp(s.accel, -1, 1) - an.lean) * (1 - Math.exp(-12 * delta))
+    if (s.landed > 0) {
+      an.landed = Math.max(an.landed, s.landed)
+      s.landed = 0
+    }
+  }, -20)
+
+  const visualDef = def.visual
+  return (
+    <>
+      <RigidBody
+        ref={body}
+        type="kinematicPosition"
+        colliders={false}
+        position={[sim.pos.x, sim.pos.y, sim.pos.z]}
+        enabledRotations={[false, false, false]}
+      >
+        <CapsuleCollider ref={collider} args={[halfHeight, def.radius]} />
+      </RigidBody>
+      <group ref={visual}>
+        {visualDef.kind === 'placeholder' && <PlaceholderBody anim={anim} color={visualDef.color} />}
+        {visualDef.kind === 'autorig' && (
+          <CharacterModel url={visualDef.url} rig={visualDef.rig} height={def.height} weapon={visualDef.weapon} anim={anim} />
+        )}
+      </group>
+      <StaminaRing />
+    </>
+  )
+}

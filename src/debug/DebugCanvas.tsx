@@ -1,12 +1,6 @@
 import { Perf } from 'r3f-perf'
-import { DebugScene } from './DebugScene'
 
-/** Everything debug that lives inside the Canvas. Lazy-loaded so release builds skip it. */
+/** Debug tools that live inside the Canvas. Lazy-loaded so release builds skip them. */
 export default function DebugCanvas() {
-  return (
-    <>
-      <DebugScene />
-      <Perf position="top-left" />
-    </>
-  )
+  return <Perf position="top-left" />
 }

@@ -13,6 +13,15 @@ npm run dev          # http://localhost:5173  (debug tools are on in dev)
 
 Open `/?debug=0` to hide debug tools, or `/?debug` to show them in a production build.
 
+### Controls
+
+Mouse look · WASD move · Shift sprint · Space roll · Left click slash (tap again for a 3-hit combo, while sprinting a running slash) · Right click hold to charge, release for a spin · Q kick · Esc/P pause.
+
+### URL options
+
+- `?level=test` opens the greybox movement course instead of the village.
+- Dev aids for screenshots: `?spawn=x,z`, `?face=radians`, `?cam=x,y,z,tx,ty,tz` (pinned camera), `?nofog`, `?lite` (no houses or grass), `?slowmo=0.1`, `?inputbuffer=ms`.
+
 | Script | What it does |
 |---|---|
 | `npm run dev` | Dev server |
@@ -36,6 +45,11 @@ Raw `.glb` and `.blend` files in `assets-src/` are git-ignored (they are big); o
 - `src/core/input.ts` actions, pointer lock, 150 ms input buffer
 - `src/core/events.ts` typed event bus
 - `src/core/assets.ts` manifest, preloading with byte progress
-- `src/debug/` debug scene, perf panel, leva (lazy-loaded, never in the shipped game)
+- `src/player/` kinematic controller, runtime auto-rig (`autoRig.ts`), procedural animation (`procAnim.ts`), attack clips as data (`attacks.ts`), combat state machine in `Player.tsx`
+- `src/combat/` hittable registry, weapon arc test, aim assist
+- `src/vfx/` particle pool (splinters, sparks, dark blood) and sword trail
+- `src/world/` the village: kit loader, blended ground shader, breakable props, lamps, dusk lighting, post-processing
+- `src/audio/sfx.ts` synthesised placeholder sounds
+- `src/debug/` greybox test course, perf panel
 
 Folder layout follows [docs/03-teknisk-arkitektur.md](docs/03-teknisk-arkitektur.md) §2.

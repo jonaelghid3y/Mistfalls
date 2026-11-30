@@ -1,0 +1,45 @@
+import { input } from '../core/input'
+import { useGame } from '../state/game'
+import { unlockAudio } from '../audio/sfx'
+
+const CONTROLS: Array<[string, string]> = [
+  ['Mouse', 'Look'],
+  ['W A S D', 'Move'],
+  ['Shift', 'Sprint'],
+  ['Space', 'Roll'],
+  ['Left click', 'Slash (tap for combo)'],
+  ['Right click', 'Hold to charge, release to spin'],
+  ['Q', 'Kick'],
+  ['Esc / P', 'Pause'],
+]
+
+/** "Click to play" / pause screen. Clicking grabs the mouse (pointer lock) and starts. */
+export function PlayOverlay() {
+  const phase = useGame((s) => s.phase)
+  const setPhase = useGame((s) => s.setPhase)
+  if (phase !== 'title' && phase !== 'paused') return null
+
+  const start = () => {
+    unlockAudio()
+    input.requestPointerLock()
+    setPhase('playing')
+  }
+
+  return (
+    <div className="overlay" onClick={start} role="button" tabIndex={0}>
+      <div className="overlay__card">
+        <h1 className="overlay__title">{phase === 'title' ? 'MISTFALL' : 'Paused'}</h1>
+        <p className="overlay__cta">{phase === 'title' ? 'Click to play' : 'Click to continue'}</p>
+        <ul className="overlay__controls">
+          {CONTROLS.map(([k, v]) => (
+            <li key={k}>
+              <kbd>{k}</kbd>
+              <span>{v}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="overlay__note">Smash crates and barrels. Zombies arrive in the next build.</p>
+      </div>
+    </div>
+  )
+}

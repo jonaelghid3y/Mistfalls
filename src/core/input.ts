@@ -234,7 +234,8 @@ export class Input {
     }
     const onMouseUp = (e: MouseEvent) => this.codeUp(`Mouse${e.button}`)
     const onMouseMove = (e: MouseEvent) => {
-      if (this.pointerLocked) this.addLook(e.movementX, e.movementY)
+      // Locked: normal mouse look. Unlocked (lock refused/unsupported): drag to look.
+      if (this.pointerLocked || e.buttons !== 0) this.addLook(e.movementX, e.movementY)
     }
     const onContextMenu = (e: Event) => e.preventDefault()
     const onBlur = () => this.releaseAll()
@@ -288,4 +289,7 @@ export class Input {
 }
 
 /** The single input instance used by the running game. */
-export const input = new Input()
+/** `?inputbuffer=ms` widens the press buffer (dev aid for slow headless runs). */
+const BUFFER_OVERRIDE =
+  typeof window !== 'undefined' ? Number(new URLSearchParams(window.location.search).get('inputbuffer')) || 0 : 0
+export const input = new Input(undefined, DEFAULT_BINDINGS, BUFFER_OVERRIDE || INPUT_BUFFER_MS)

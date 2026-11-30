@@ -83,14 +83,66 @@ canvas {
   border-radius: 6px;
   pointer-events: none;
 }
-.pause {
+.overlay {
   position: fixed;
   inset: 0;
   display: grid;
   place-items: center;
+  background: radial-gradient(ellipse at 50% 55%, rgba(30, 22, 50, 0.35) 0%, rgba(10, 8, 18, 0.75) 75%);
+  cursor: pointer;
+  z-index: 15;
+}
+.overlay__card {
+  text-align: center;
+  user-select: none;
+}
+.overlay__title {
+  margin: 0;
   font-family: var(--font-title);
-  font-size: 64px;
-  background: rgba(10, 8, 18, 0.5);
-  pointer-events: none;
-  z-index: 10;
+  font-weight: 400;
+  font-size: clamp(48px, 9vw, 110px);
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 30px rgba(170, 140, 255, 0.45);
+}
+.overlay__cta {
+  margin: 8px 0 28px;
+  font-size: 18px;
+  color: var(--amber);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+.overlay__controls {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 8px 16px;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+.overlay__controls li {
+  display: contents;
+}
+.overlay__controls kbd {
+  justify-self: end;
+  font-family: var(--font-body);
+  font-weight: 600;
+  color: var(--ink);
+  padding: 2px 8px;
+  border: 1px solid rgba(233, 226, 255, 0.25);
+  border-radius: 4px;
+}
+.overlay__controls span {
+  justify-self: start;
+}
+.overlay__note {
+  margin-top: 28px;
+  font-size: 12px;
+  color: rgba(169, 159, 201, 0.6);
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.55;
+  }
 }
