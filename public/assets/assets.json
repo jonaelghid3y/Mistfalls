@@ -1,8 +1,13 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-30T09:17:58.293Z",
-  "totalBytes": 17119940,
+  "generatedAt": "2026-11-30T16:58:14.440Z",
+  "totalBytes": 22124246,
   "assets": [
+    {
+      "url": "/assets/anims/kaykit_humanoid.glb",
+      "bytes": 2260044,
+      "kind": "model"
+    },
     {
       "url": "/assets/hdri/night.exr",
       "bytes": 154431,
@@ -19,23 +24,13 @@
       "kind": "model"
     },
     {
-      "url": "/assets/models/levels/village_kit.glb",
-      "bytes": 8785968,
-      "kind": "model"
-    },
-    {
-      "url": "/assets/models/props/weapon_katana.glb",
-      "bytes": 253264,
-      "kind": "model"
-    },
-    {
-      "url": "/assets/anims/kaykit_humanoid.glb",
-      "bytes": 2260044,
-      "kind": "model"
-    },
-    {
       "url": "/assets/models/enemies/zombie_boy.glb",
       "bytes": 1366132,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/enemies/zombie_brute.glb",
+      "bytes": 1595812,
       "kind": "model"
     },
     {
@@ -44,9 +39,84 @@
       "kind": "model"
     },
     {
-      "url": "/assets/models/enemies/zombie_brute.glb",
-      "bytes": 1595812,
+      "url": "/assets/models/levels/clock_tower.glb",
+      "bytes": 1511664,
       "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/graveyard.glb",
+      "bytes": 1123368,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/lantern_tree.glb",
+      "bytes": 1155796,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/magic.glb",
+      "bytes": 1168420,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/trees.glb",
+      "bytes": 1086772,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/village_kit.glb",
+      "bytes": 4894848,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/props/weapon_katana.glb",
+      "bytes": 253264,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/textures/ground/cobblestone_floor_08_diff.webp",
+      "bytes": 271168,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/cobblestone_floor_08_nor_gl.webp",
+      "bytes": 436314,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/cobblestone_floor_08_rough.webp",
+      "bytes": 198380,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/forest_ground_04_diff.webp",
+      "bytes": 377424,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/forest_ground_04_nor_gl.webp",
+      "bytes": 566024,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/forest_ground_04_rough.webp",
+      "bytes": 163366,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/mossy_cobblestone_diff.webp",
+      "bytes": 360276,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/mossy_cobblestone_nor_gl.webp",
+      "bytes": 386788,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/mossy_cobblestone_rough.webp",
+      "bytes": 89666,
+      "kind": "texture"
     }
   ]
 }

@@ -13,8 +13,9 @@ import { Lamp } from './Lamp'
 import { Atmosphere } from './Atmosphere'
 import { FogWatchers } from './FogWatchers'
 import { Water } from './Water'
-import { Forest } from './Forest'
+import { ForestTrees, ForestWalls } from './Forest'
 import { Structures } from './Structures'
+import { Landmarks } from './Landmarks'
 import { STREETS, TRAILS, VILLAGE_RECT, rng, terrainHeight, walkDist } from './level'
 
 const H = 20 // houses: metres per kit unit (cottage ≈ 6 m wide, 11 m to the chimney, chibi scale)
@@ -63,7 +64,8 @@ const keepHouse = (p: PropPlacement) =>
     Math.hypot(a.pos[0] - KEEP[0]!, a.pos[2] - KEEP[1]!) < Math.hypot(b.pos[0] - KEEP[0]!, b.pos[2] - KEEP[1]!) ? a : b,
   ) === p
 
-const GRASS = ['grass_A', 'grass_B', 'grass_C', 'grass_D', 'grass_E', 'grass_F', 'grass_G']
+// the lighter tufts only (A–E run 1.6k–6.6k triangles each)
+const GRASS = ['grass_F', 'grass_G', 'grass_H', 'grass_I', 'grass_J', 'grass_K']
 
 /** Deterministic scatter so the layout never shifts between reloads. */
 function scatter(seed: number, n: number) {
@@ -96,7 +98,7 @@ function edgeGrass(seed: number, n: number) {
   }
   return out
 }
-const FOLIAGE = [...scatter(7, 90), ...edgeGrass(17, 260)]
+const FOLIAGE = [...scatter(7, 90), ...edgeGrass(17, 200)]
 const HOUSES = STATIC.filter((p) => p.splittable)
 const PROPS = STATIC.filter((p) => !p.splittable)
 
@@ -122,8 +124,14 @@ export function Village() {
         <Ground streets={STREETS} trails={TRAILS} />
       </Suspense>
       <Water />
-      <Forest />
+      <ForestWalls />
+      <Suspense fallback={null}>
+        <ForestTrees />
+      </Suspense>
       <Structures />
+      <Suspense fallback={null}>
+        <Landmarks />
+      </Suspense>
       {/* houses one by one (each can be cut in half), everything else instanced */}
       {HOUSES.filter((p) => !LITE || keepHouse(p)).map((p, i) => (
         <KitProp key={i} {...p} />

@@ -41,11 +41,13 @@ export interface PropPlacement {
   solidH?: number
   /** The R slash wave can cut it in half (houses). */
   splittable?: boolean
+  /** Which kit glb the piece comes from (default: the village kit). */
+  kit?: string
 }
 
 /** A static piece of the village kit with a simple box collider. */
 export function KitProp(props: PropPlacement & { shadow?: boolean }) {
-  const kit = useKit()
+  const kit = useKit(props.kit)
   const piece = kit.get(props.name)
   if (!piece) return null
   return props.splittable ? <SplittableProp piece={piece} {...props} /> : <StaticProp piece={piece} {...props} />
@@ -67,8 +69,8 @@ function StaticProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, shad
  * Many static kit pieces drawn as one InstancedMesh per piece (one draw call each instead of
  * one per placement), with their box colliders on a single fixed body.
  */
-export function KitBatch({ items, shadow = true }: { items: PropPlacement[]; shadow?: boolean }) {
-  const kit = useKit()
+export function KitBatch({ items, shadow = true, kit: url }: { items: PropPlacement[]; shadow?: boolean; kit?: string }) {
+  const kit = useKit(url)
   const groups = useMemo(() => {
     const m = new Map<string, PropPlacement[]>()
     for (const p of items) {

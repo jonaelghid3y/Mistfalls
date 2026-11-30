@@ -1,32 +1,35 @@
 /**
- * The forest that walls the level in: placeholder low-poly trees (dark pines, round
- * broadleaves, dead snags) built in code, vertex-coloured and flat-shaded, drawn as one
- * InstancedMesh per kind with a little wind sway. Thick right at the path edges so the
+ * The forest that walls the level in: the Tripo tree kit (fir, oak, dead tree, birch) with
+ * wind sway and distance LOD, plus code-built boulders. Thick right at the path edges so the
  * boundary always looks like a reason, thinner further in where the fog takes over.
- * Swapped for the Tripo trees (T2/T3) once they exist.
  *
  * The walls themselves are invisible boxes laid along the edge of the walkable field.
  */
 import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
+import { useMemo } from 'react'
+import { useThree } from '@react-three/fiber'
 import {
   BufferGeometry,
   Color,
-  ConeGeometry,
-  CylinderGeometry,
   DodecahedronGeometry,
   Float32BufferAttribute,
-  IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
   Object3D,
+  Quaternion,
+  Vector3,
 } from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { WALL_GROUPS } from './groups'
+import { KITS, addWindowGlow, useKit } from './kit'
 import { BOUNDS, BRIDGE, JETTY, LANDMARKS, cliffZ, inWater, onDeck, rng, terrainHeight, walkDist, riverAt } from './level'
 
-type Kind = 'pine' | 'broad' | 'dead' | 'rock'
+type Kind = 'fir' | 'oak' | 'dead' | 'birch' | 'rock'
+/** Tripo tree kit piece per kind. */
+const PIECE: Record<Exclude<Kind, 'rock'>, string> = { fir: 'fir', oak: 'oak', dead: 'dead_tree', birch: 'birch' }
+/** Height in metres the tree is scaled to (before the per-tree variation). */
+const HEIGHT: Record<Exclude<Kind, 'rock'>, number> = { fir: 10.5, oak: 8, dead: 8.5, birch: 9 }
 
 function tint(g: BufferGeometry, c: string, vary = 0, seed = 1) {
   const geo = g.index ? g.toNonIndexed() : g
@@ -47,46 +50,9 @@ function tint(g: BufferGeometry, c: string, vary = 0, seed = 1) {
   return geo
 }
 
-function treeGeometry(kind: Kind) {
-  const parts: BufferGeometry[] = []
-  const bark = '#2a2026'
-  if (kind === 'pine') {
-    parts.push(tint(new CylinderGeometry(0.12, 0.2, 2.2, 5).translate(0, 1.1, 0), bark, 0.2))
-    const tiers: Array<[number, number, number]> = [
-      [1.7, 3.2, 2.4],
-      [1.35, 2.7, 4.0],
-      [0.95, 2.3, 5.4],
-      [0.55, 1.8, 6.6],
-    ]
-    tiers.forEach(([r, h, y], i) => parts.push(tint(new ConeGeometry(r, h, 7).translate(0, y, 0), i % 2 ? '#1d2a29' : '#202f2c', 0.35, i + 3)))
-  } else if (kind === 'broad') {
-    parts.push(tint(new CylinderGeometry(0.16, 0.28, 3.2, 6).translate(0, 1.6, 0), bark, 0.2))
-    const blobs: Array<[number, number, number, number]> = [
-      [0, 4.4, 0, 1.9],
-      [0.9, 3.7, 0.5, 1.3],
-      [-0.8, 3.9, -0.4, 1.4],
-      [0.2, 5.4, -0.3, 1.2],
-    ]
-    blobs.forEach(([x, y, z, r], i) => parts.push(tint(new IcosahedronGeometry(r, 0).translate(x, y, z), i % 2 ? '#2b2b32' : '#262a2e', 0.4, i + 9)))
-  } else if (kind === 'dead') {
-    parts.push(tint(new CylinderGeometry(0.07, 0.24, 5.2, 5).translate(0, 2.6, 0), '#2b2428', 0.25))
-    const limbs: Array<[number, number, number, number]> = [
-      [2.4, 0.9, 1.6, 0],
-      [3.2, -1.0, 1.3, 2.1],
-      [3.9, 0.8, 1.1, 4.0],
-      [1.6, -0.7, 1.0, 5.2],
-    ]
-    limbs.forEach(([y, tilt, len, rot], i) => {
-      const l = new CylinderGeometry(0.025, 0.07, len, 4).translate(0, len / 2, 0)
-      l.rotateZ(tilt)
-      l.rotateY(rot)
-      l.translate(0, y, 0)
-      parts.push(tint(l, '#2b2428', 0.2, i + 20))
-    })
-  } else {
-    parts.push(tint(new DodecahedronGeometry(0.8, 0).scale(1.3, 0.75, 1).translate(0, 0.25, 0), '#3a3840', 0.35, 31))
-  }
-  const g = mergeGeometries(parts)!
+/** A low mossy boulder (code-built). */
+function rockGeometry() {
+  const g = tint(new DodecahedronGeometry(0.8, 0).scale(1.3, 0.75, 1).translate(0, 0.25, 0), '#3a3840', 0.35, 31)
   g.computeVertexNormals()
   g.computeBoundingSphere()
   return g
@@ -144,9 +110,9 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
     // Kråkstigen and the churchyard: dead wood. Near the falls: more broadleaves
     const crow = z < -28 && z > -52 && x > -40 && x < 14
     const u = r()
-    if (crow) return u < 0.65 ? 'dead' : u < 0.85 ? 'pine' : 'broad'
-    if (x < -38 && z < -15) return u < 0.35 ? 'pine' : u < 0.9 ? 'broad' : 'dead'
-    return u < 0.58 ? 'pine' : u < 0.9 ? 'broad' : 'dead'
+    if (crow) return u < 0.6 ? 'dead' : u < 0.8 ? 'fir' : u < 0.9 ? 'birch' : 'oak'
+    if (x < -38 && z < -15) return u < 0.3 ? 'fir' : u < 0.7 ? 'oak' : u < 0.9 ? 'birch' : 'dead'
+    return u < 0.55 ? 'fir' : u < 0.78 ? 'oak' : u < 0.9 ? 'birch' : 'dead'
   }
   const add = (x: number, z: number, edge: boolean) => {
     const wd = walkDist(x, z)
@@ -163,10 +129,10 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
     // the far forest thins out (the fog covers it anyway)
     if (!edge && wd > 14 && r() < 0.45) return
     const kind = pick(x, z)
-    out.push({ kind, x, y: terrainHeight(x, z) - 0.15, z, rot: r() * Math.PI * 2, s: 0.8 + r() * 0.65 + (edge ? 0 : Math.min(0.35, wd * 0.02)) })
+    out.push({ kind, x, y: terrainHeight(x, z) - 0.25, z, rot: r() * Math.PI * 2, s: 0.8 + r() * 0.65 + (edge ? 0 : Math.min(0.35, wd * 0.02)) })
   }
   // a jittered grid fills the forest
-  const SP = 3.2
+  const SP = 3.4
   for (let z = BOUNDS.z0 + 1; z < BOUNDS.z1 - 1; z += SP)
     for (let x = BOUNDS.x0 + 1; x < BOUNDS.x1 - 1; x += SP) add(x + (r() - 0.5) * SP * 0.9, z + (r() - 0.5) * SP * 0.9, false)
   // plus a ragged line of trunks right along the walls
@@ -187,74 +153,162 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
   return out
 }
 
-function forestMaterial(uTime: { value: number }) {
-  const m = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 })
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = uTime
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace(
-      '#include <begin_vertex>',
-      /* glsl */ `#include <begin_vertex>
-      {
-        // sway grows with height; each tree gets its own phase from where it stands
-        vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
-        float ph = ip.x * 0.37 + ip.z * 0.23;
-        float k = pow(max(0.0, transformed.y - 1.0) * 0.16, 1.6);
-        transformed.x += (sin(uTime * 0.9 + ph) * 0.6 + sin(uTime * 2.3 + ph * 1.7) * 0.25) * 0.09 * k;
-        transformed.z += cos(uTime * 0.7 + ph * 1.3) * 0.06 * k;
-      }`,
-    )
-  }
-  m.customProgramCacheKey = () => 'mistfall-forest'
+const WIND = /* glsl */ `
+  {
+    // sway grows with height; each tree gets its own phase from where it stands
+    vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
+    float ph = ip.x * 0.37 + ip.z * 0.23;
+    float k = pow(max(0.0, transformed.y / 0.55 - 0.2), 1.6);
+    transformed.x += (sin(uTime * 0.9 + ph) * 0.6 + sin(uTime * 2.3 + ph * 1.7) * 0.25) * 0.012 * k;
+    transformed.z += cos(uTime * 0.7 + ph * 1.3) * 0.008 * k;
+  }`
+
+/** The kit's own material (same grading as the houses: rough, no metal, lantern glow) plus wind. */
+function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }) {
+  const m = new MeshStandardMaterial().copy(base)
+  addWindowGlow(
+    m,
+    (sh) => {
+      sh.uniforms.uTime = uTime
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uTime;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND)
+        .replace('#include <common>', '#include <common>\nvarying vec3 vTreeW;')
+        .replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\nvTreeW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;',
+        )
+      // trees between the camera and the player dissolve (dithered), so the narrow forest
+      // paths never turn into a screen full of bark
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTreeW;').replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+        {
+          float cd = distance(vTreeW, cameraPosition);
+          float keep = smoothstep(2.2, 5.0, cd);
+          float dith = fract(dot(floor(gl_FragCoord.xy), vec2(0.5, 0.25)) + fract(gl_FragCoord.y * 0.5) * 0.5);
+          if (keep < 0.999 && dith > keep) discard;
+        }`,
+      )
+    },
+    'kit-glow-wind',
+  )
   return m
 }
 
-export function Forest() {
-  const { meshes, boxes, uTime } = getForest()
+let dataCache: { boxes: ReturnType<typeof edgeCells>['boxes']; trees: Placed[] } | undefined
+/** Built once: React may render this many times before it commits (suspense retries). */
+function forestData() {
+  if (!dataCache) {
+    const { boxes, wall, nx } = edgeCells()
+    dataCache = { boxes, trees: scatterTrees(wall, nx) }
+  }
+  return dataCache
+}
 
+/** The invisible walls along the walkable edge (no suspense: they must exist from the start). */
+export function ForestWalls() {
+  const { boxes } = forestData()
+  return (
+    <RigidBody type="fixed" colliders={false}>
+      {boxes.map((b, i) => (
+        <CuboidCollider key={i} args={[b.hx, 4, 0.5]} position={[b.x, 2, b.z]} collisionGroups={WALL_GROUPS} />
+      ))}
+    </RigidBody>
+  )
+}
+
+/** Within this distance trees draw at full detail; beyond FAR they are left to the fog. */
+const NEAR = 14
+const FAR = 46
+
+interface KindSet {
+  list: Placed[]
+  near: InstancedMesh
+  far: InstancedMesh
+  scale: number
+}
+
+/**
+ * The trees, drawn from the Tripo kit. Every few frames each tree is sorted into the near
+ * (full mesh), far (simplified) or hidden set by its distance to the camera, so the GPU only
+ * ever sees a few dozen detailed trees and a few hundred light ones.
+ */
+export function ForestTrees() {
+  const kit = useKit(KITS.trees)
+  const camera = useThree((st) => st.camera)
+  const { sets, rocks, uTime } = useMemo(() => {
+    const { trees } = forestData()
+    const uTime = { value: 0 }
+    const sets: KindSet[] = []
+    let mat: MeshStandardMaterial | null = null
+    for (const kind of ['fir', 'oak', 'dead', 'birch'] as const) {
+      const piece = kit.get(PIECE[kind])
+      if (!piece) continue
+      mat ??= treeMaterial(piece.material as MeshStandardMaterial, uTime)
+      const list = trees.filter((t) => t.kind === kind)
+      const near = new InstancedMesh(piece.geometry, mat, list.length)
+      const far = new InstancedMesh(piece.far ?? piece.geometry, mat, list.length)
+      for (const m of [near, far]) {
+        m.count = 0
+        m.frustumCulled = false
+        m.receiveShadow = true
+      }
+      near.castShadow = true
+      sets.push({ list, near, far, scale: HEIGHT[kind] / piece.size.y })
+    }
+    // boulders stay simple code-built rocks
+    const rockList = trees.filter((t) => t.kind === 'rock')
+    const rocks = new InstancedMesh(rockGeometry(), new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }), rockList.length)
+    const d = new Object3D()
+    rockList.forEach((t, i) => {
+      d.position.set(t.x, t.y, t.z)
+      d.rotation.set(0, t.rot, 0)
+      d.scale.setScalar(t.s)
+      d.updateMatrix()
+      rocks.setMatrixAt(i, d.matrix)
+    })
+    rocks.computeBoundingSphere()
+    rocks.receiveShadow = true
+    return { sets, rocks, uTime }
+  }, [kit])
+
+  const st = useMemo(() => ({ t: 1, m: new Matrix4(), q: new Quaternion(), s: new Vector3(), p: new Vector3(), up: new Vector3(0, 1, 0) }), [])
   useFrame((_, dt) => {
     uTime.value += Math.min(dt, 0.05)
+    st.t += dt
+    if (st.t < 0.2) return
+    st.t = 0
+    const cx = camera.position.x
+    const cz = camera.position.z
+    for (const set of sets) {
+      let n = 0
+      let f = 0
+      for (const t of set.list) {
+        const d = Math.hypot(t.x - cx, t.z - cz)
+        if (d > FAR) continue
+        st.q.setFromAxisAngle(st.up, t.rot)
+        st.s.setScalar(set.scale * t.s)
+        st.m.compose(st.p.set(t.x, t.y, t.z), st.q, st.s)
+        if (d < NEAR) set.near.setMatrixAt(n++, st.m)
+        else set.far.setMatrixAt(f++, st.m)
+      }
+      set.near.count = n
+      set.far.count = f
+      set.near.instanceMatrix.needsUpdate = true
+      set.far.instanceMatrix.needsUpdate = true
+    }
   })
 
   return (
     <>
-      {meshes.map((m, i) => (
-        <primitive key={i} object={m} />
+      {sets.map((s, i) => (
+        <group key={i}>
+          <primitive object={s.near} />
+          <primitive object={s.far} />
+        </group>
       ))}
-      <RigidBody type="fixed" colliders={false}>
-        {boxes.map((b, i) => (
-          <CuboidCollider key={i} args={[b.hx, 4, 0.5]} position={[b.x, 2, b.z]} collisionGroups={WALL_GROUPS} />
-        ))}
-      </RigidBody>
+      <primitive object={rocks} />
     </>
   )
-}
-
-let forestCache: ReturnType<typeof buildForest> | undefined
-/** Built once: React may render this many times before it commits (suspense retries). */
-const getForest = () => (forestCache ??= buildForest())
-
-function buildForest() {
-  const { boxes, wall, nx } = edgeCells()
-  const trees = scatterTrees(wall, nx)
-  const uTime = { value: 0 }
-  const mat = forestMaterial(uTime)
-  const dummy = new Object3D()
-  const m4 = new Matrix4()
-  const meshes = (['pine', 'broad', 'dead', 'rock'] as Kind[]).map((kind) => {
-    const list = trees.filter((t) => t.kind === kind)
-    const mesh = new InstancedMesh(treeGeometry(kind), mat, list.length)
-    list.forEach((t, i) => {
-      dummy.position.set(t.x, t.y, t.z)
-      dummy.rotation.set(0, t.rot, 0)
-      dummy.scale.setScalar(t.s)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, m4.copy(dummy.matrix))
-    })
-    mesh.instanceMatrix.needsUpdate = true
-    mesh.computeBoundingSphere()
-    mesh.castShadow = false
-    mesh.receiveShadow = kind === 'rock'
-    return mesh
-  })
-  return { meshes, boxes, uTime }
 }

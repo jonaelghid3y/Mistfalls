@@ -45,7 +45,7 @@ export const TRAILS: StreetShape[] = [
 
 export const CLEARINGS: Array<[number, number, number]> = [
   [-12, 48.5, 7.5], // Bryggan
-  [3.5, 35.5, 3.5], // Lyktträdet
+  [4.6, 36.2, 4.2], // Lyktträdet
   [-17, -3, 8], // Kvarnbacken
   [-20, 9, 7], // the gardens
   [0, -44, 12.5], // the churchyard
@@ -64,7 +64,7 @@ export const LANDMARKS = {
   pond: [-48, -58.5, 5.5] as [number, number, number],
   waterfall: [-48, -65] as XZ,
   ruinedBridge: [-28.6, 30] as XZ,
-  lanternTree: [3.5, 35.5] as XZ,
+  lanternTree: [6.6, 37.4] as XZ,
 }
 
 /** Where the player steps off the boat: the end of the jetty, facing up the path. */

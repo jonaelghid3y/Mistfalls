@@ -9,6 +9,15 @@ import { useModel } from '../core/gltf'
 import { pub } from '../core/paths'
 
 export const KIT_URL = pub('/assets/models/levels/village_kit.glb')
+/** The Tripo level kits (scripts/import-tripo.mts), same layout as the village kit. */
+export const KITS = {
+  village: KIT_URL,
+  tower: pub('/assets/models/levels/clock_tower.glb'),
+  lanternTree: pub('/assets/models/levels/lantern_tree.glb'),
+  trees: pub('/assets/models/levels/trees.glb'),
+  graveyard: pub('/assets/models/levels/graveyard.glb'),
+  magic: pub('/assets/models/levels/magic.glb'),
+}
 
 export interface KitPiece {
   geometry: BufferGeometry
@@ -25,8 +34,13 @@ export const LOD_DISTANCE = 26
 const cache = new WeakMap<Object3D, Map<string, KitPiece>>()
 
 /** Windows in the atlas are painted warm yellow; let them glow at dusk. */
-function addWindowGlow(mat: MeshStandardMaterial) {
+export function addWindowGlow(
+  mat: MeshStandardMaterial,
+  extra?: (shader: Parameters<MeshStandardMaterial['onBeforeCompile']>[0]) => void,
+  key = 'kit-window-glow',
+) {
   mat.onBeforeCompile = (shader) => {
+    extra?.(shader)
     shader.uniforms.uGlow = { value: 2.6 }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uGlow;')
@@ -41,7 +55,7 @@ function addWindowGlow(mat: MeshStandardMaterial) {
         }`,
       )
   }
-  mat.customProgramCacheKey = () => 'kit-window-glow'
+  mat.customProgramCacheKey = () => key
 }
 
 /**
@@ -59,8 +73,8 @@ function baseLevel(g: BufferGeometry, minY: number): number {
   return p5 - p1 > 0.05 ? p5 - 0.004 : minY
 }
 
-export function useKit(): Map<string, KitPiece> {
-  const gltf = useModel(KIT_URL)
+export function useKit(url: string = KIT_URL): Map<string, KitPiece> {
+  const gltf = useModel(url)
   return useMemo(() => {
     const hit = cache.get(gltf.scene)
     if (hit) return hit

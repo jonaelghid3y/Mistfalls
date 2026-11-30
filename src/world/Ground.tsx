@@ -221,6 +221,13 @@ export function Ground({ streets, trails }: { streets: StreetShape[]; trails: St
             float rock = smoothstep(0.82, 0.55, vUpN);
             vec3 rockCol = vec3(0.30, 0.29, 0.33) * (0.65 + 0.5 * vnoise(vec2(vWXZ.x * 0.8, vWY * 3.0))) ;
             sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, rockCol, rock);
+            // grade toward the kit's cold dusk palette (Tripo models are blue-violet): the raw
+            // forest-floor photo is warm orange, so pull its saturation down and tint it cool
+            {
+              float l = dot(sampledDiffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+              vec3 cool = l * vec3(0.78, 0.76, 0.98);
+              sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, cool, 0.35 + 0.35 * gW.z);
+            }
             // wet dark mud below the waterline
             float mud = smoothstep(-0.05, -0.45, vWY);
             sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * vec3(0.32, 0.3, 0.3), mud);
