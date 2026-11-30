@@ -4,6 +4,7 @@ import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import {
   DoubleSide,
   Group,
+  InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
   Plane,
@@ -13,7 +14,8 @@ import {
   type Material,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
-import { useKit, type KitPiece } from './kit'
+import { Detailed } from '@react-three/drei'
+import { LOD_DISTANCE, useKit, type KitPiece } from './kit'
 import { registerSplittable } from '../combat/splittables'
 import { gameLoop } from '../core/loop'
 import { shatter } from '../vfx/particles'
@@ -56,8 +58,84 @@ function StaticProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, shad
   return (
     <RigidBody type="fixed" colliders={false} position={pos} rotation={[0, rotY, 0]}>
       {solid > 0 && <CuboidCollider args={[sx * solid, sy * solidH, sz * solid]} position={[0, sy * solidH, 0]} />}
-      <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+      <PieceMesh piece={piece} scale={scale} shadow={shadow} />
     </RigidBody>
+  )
+}
+
+/**
+ * Many static kit pieces drawn as one InstancedMesh per piece (one draw call each instead of
+ * one per placement), with their box colliders on a single fixed body.
+ */
+export function KitBatch({ items, shadow = true }: { items: PropPlacement[]; shadow?: boolean }) {
+  const kit = useKit()
+  const groups = useMemo(() => {
+    const m = new Map<string, PropPlacement[]>()
+    for (const p of items) {
+      if (!kit.has(p.name)) continue
+      const list = m.get(p.name) ?? []
+      list.push(p)
+      m.set(p.name, list)
+    }
+    return m
+  }, [items, kit])
+  return (
+    <>
+      {[...groups].map(([name, list]) => (
+        <PieceInstances key={name} piece={kit.get(name)!} list={list} shadow={shadow} />
+      ))}
+      <RigidBody type="fixed" colliders={false}>
+        {items.map((p, i) => {
+          const piece = kit.get(p.name)
+          const solid = p.solid ?? 0.9
+          if (!piece || solid <= 0) return null
+          const sx = (piece.size.x * p.scale) / 2
+          const sy = (piece.size.y * p.scale) / 2
+          const sz = (piece.size.z * p.scale) / 2
+          const sh = p.solidH ?? 1
+          return (
+            <CuboidCollider
+              key={i}
+              args={[sx * solid, sy * sh, sz * solid]}
+              position={[p.pos[0], p.pos[1] + sy * sh, p.pos[2]]}
+              rotation={[0, p.rotY ?? 0, 0]}
+            />
+          )
+        })}
+      </RigidBody>
+    </>
+  )
+}
+
+function PieceInstances({ piece, list, shadow }: { piece: KitPiece; list: PropPlacement[]; shadow: boolean }) {
+  const mesh = useMemo(() => {
+    const im = new InstancedMesh(piece.geometry, piece.material, list.length)
+    const m = new Matrix4()
+    const q = new Quaternion()
+    const up = new Vector3(0, 1, 0)
+    const s = new Vector3()
+    list.forEach((p, i) => {
+      q.setFromAxisAngle(up, p.rotY ?? 0)
+      s.setScalar(p.scale)
+      im.setMatrixAt(i, m.compose(new Vector3(...p.pos), q, s))
+    })
+    im.instanceMatrix.needsUpdate = true
+    im.computeBoundingSphere()
+    im.castShadow = shadow
+    im.receiveShadow = true
+    return im
+  }, [piece, list, shadow])
+  return <primitive object={mesh} />
+}
+
+/** A kit piece's mesh, switching to its far LOD beyond LOD_DISTANCE when it has one. */
+function PieceMesh({ piece, scale, shadow }: { piece: KitPiece; scale: number; shadow: boolean }) {
+  if (!piece.far) return <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+  return (
+    <Detailed distances={[0, LOD_DISTANCE]}>
+      <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+      <mesh geometry={piece.far} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+    </Detailed>
   )
 }
 
@@ -241,7 +319,7 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
     return (
       <RigidBody type="fixed" colliders={false} position={pos} rotation={[0, rotY, 0]}>
         {solid > 0 && <CuboidCollider args={[sx * solid, sy * solidH, sz * solid]} position={[0, sy * solidH, 0]} />}
-        <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+        <PieceMesh piece={piece} scale={scale} shadow={shadow} />
         {warmMat && <mesh geometry={piece.geometry} material={warmMat} scale={0.001} position={[0, -60, 0]} frustumCulled={false} receiveShadow />}
       </RigidBody>
     )

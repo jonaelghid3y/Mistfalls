@@ -7,7 +7,7 @@
 import { Suspense } from 'react'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { Ground, type StreetShape } from './Ground'
-import { KitProp, type PropPlacement } from './KitProp'
+import { KitBatch, KitProp, type PropPlacement } from './KitProp'
 import { Breakable } from './Breakable'
 import { TrainingDummy } from './TrainingDummy'
 import { Zombies } from '../enemies/Zombies'
@@ -86,6 +86,8 @@ function scatter(seed: number, n: number) {
   return out
 }
 const FOLIAGE = scatter(7, 90)
+const HOUSES = STATIC.filter((p) => p.splittable)
+const PROPS = STATIC.filter((p) => !p.splittable)
 
 const LAMPS: Array<[number, number, number, number]> = [
   [-2.9, 0, 18.5, 0],
@@ -104,12 +106,12 @@ export function Village() {
       <Suspense fallback={null}>
         <Ground streets={STREETS} />
       </Suspense>
-      {(LITE ? STATIC.filter((p) => !p.name.startsWith('house') || keepHouse(p)) : STATIC).map((p, i) => (
+      {/* houses one by one (each can be cut in half), everything else instanced */}
+      {HOUSES.filter((p) => !LITE || keepHouse(p)).map((p, i) => (
         <KitProp key={i} {...p} />
       ))}
-      {(LITE ? [] : FOLIAGE).map((p, i) => (
-        <KitProp key={`g${i}`} {...p} shadow={false} />
-      ))}
+      <KitBatch items={PROPS} />
+      {!LITE && <KitBatch items={FOLIAGE} shadow={false} />}
       {LAMPS.map(([x, y, z, r], i) => (
         <Lamp key={i} pos={[x, y, z]} rotY={r} flickerSeed={i} />
       ))}

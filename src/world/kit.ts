@@ -15,7 +15,12 @@ export interface KitPiece {
   material: Material
   /** Size in kit units. */
   size: Vector3
+  /** Far LOD (`<name>__lod1` in the kit), if the piece is big enough to have one. */
+  far?: BufferGeometry
 }
+
+/** Beyond this distance (metres) pieces with a far LOD switch to it. */
+export const LOD_DISTANCE = 26
 
 const cache = new WeakMap<Object3D, Map<string, KitPiece>>()
 
@@ -62,6 +67,7 @@ export function useKit(): Map<string, KitPiece> {
     const out = new Map<string, KitPiece>()
     let shared: MeshStandardMaterial | null = null
     const box = new Box3()
+    const offsets = new Map<string, Vector3>()
     gltf.scene.updateMatrixWorld(true)
     for (const node of gltf.scene.children) {
       let mesh: Mesh | null = null
@@ -74,8 +80,13 @@ export function useKit(): Map<string, KitPiece> {
       g.applyMatrix4(m.matrixWorld)
       g.computeBoundingBox()
       box.copy(g.boundingBox!)
+      // a far LOD must sit exactly where its piece sits: reuse the piece's offset
+      const baseName = node.name.endsWith('__lod1') ? node.name.slice(0, -6) : null
+      const known = baseName ? offsets.get(baseName) : undefined
       const c = box.getCenter(new Vector3())
-      g.translate(-c.x, -baseLevel(g, box.min.y), -c.z)
+      const off = known ?? new Vector3(c.x, baseLevel(g, box.min.y), c.z)
+      offsets.set(node.name, off)
+      g.translate(-off.x, -off.y, -off.z)
       g.computeBoundingSphere()
       if (!shared) {
         shared = (m.material as MeshStandardMaterial).clone()
@@ -86,6 +97,13 @@ export function useKit(): Map<string, KitPiece> {
       g.computeBoundingBox()
       const size = new Vector3(box.max.x - box.min.x, g.boundingBox!.max.y, box.max.z - box.min.z)
       out.set(node.name, { geometry: g, material: shared, size })
+    }
+    // far LODs share their piece's pivot and size
+    for (const [name, piece] of out) {
+      if (!name.endsWith('__lod1')) continue
+      const base = out.get(name.slice(0, -6))
+      if (base) base.far = piece.geometry
+      out.delete(name)
     }
     cache.set(gltf.scene, out)
     return out
