@@ -7,6 +7,7 @@ import type { MovementTuning } from './controller'
 import type { RigSpec } from './autoRig'
 import type { WeaponDef } from './CharacterModel'
 import { WANDERER_RIG } from './rigSpecs'
+import { pub } from '../core/paths'
 
 export type CharacterVisual =
   | { kind: 'placeholder'; color: string }
@@ -25,7 +26,7 @@ export interface CharacterDef {
 }
 
 export const KATANA: WeaponDef = {
-  url: '/assets/models/props/weapon_katana.glb',
+  url: pub('/assets/models/props/weapon_katana.glb'),
   node: 'sword',
   grip: [0.005, 0.79, 0.01],
   tip: [-0.05, 0.01, 0],
@@ -58,7 +59,7 @@ export const WANDERER: CharacterDef = {
   movement: MOVEMENT,
   visual: {
     kind: 'autorig',
-    url: '/assets/models/characters/player_wanderer.glb',
+    url: pub('/assets/models/characters/player_wanderer.glb'),
     rig: WANDERER_RIG,
     weapon: KATANA,
   },

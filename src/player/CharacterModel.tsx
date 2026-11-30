@@ -47,7 +47,11 @@ export function CharacterModel({ url, rig, height, weapon, anim }: Props) {
     const m = src as Mesh
     const mat = (m.material as MeshStandardMaterial).clone()
     mat.roughness = Math.max(mat.roughness, 0.6)
-    const rigged = autoRig(m.geometry.clone(), mat, rig)
+    // Tripo nests the mesh under a scaled, offset node: bake that in so the geometry is in
+    // model space (feet at y 0, height 1), which is what the RigSpec joints assume.
+    gltf.scene.updateMatrixWorld(true)
+    const geo = m.geometry.clone().applyMatrix4(m.matrixWorld)
+    const rigged = autoRig(geo, mat, rig)
     const animator = new ProcAnimator(rigged.bones)
 
     let blade: Object3D | null = null

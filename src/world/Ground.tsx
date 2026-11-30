@@ -14,8 +14,9 @@ import {
   SRGBColorSpace,
   type Texture,
 } from 'three'
+import { pub } from '../core/paths'
 
-const T = '/assets/textures/ground/'
+const T = pub('/assets/textures/ground/')
 export const GROUND_SIZE = 90
 
 export interface StreetShape {

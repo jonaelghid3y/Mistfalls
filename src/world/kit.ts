@@ -6,8 +6,9 @@
 import { useMemo } from 'react'
 import { Box3, BufferGeometry, Material, Mesh, MeshStandardMaterial, Vector3, type Object3D } from 'three'
 import { useModel } from '../core/gltf'
+import { pub } from '../core/paths'
 
-export const KIT_URL = '/assets/models/levels/village_kit.glb'
+export const KIT_URL = pub('/assets/models/levels/village_kit.glb')
 
 export interface KitPiece {
   geometry: BufferGeometry

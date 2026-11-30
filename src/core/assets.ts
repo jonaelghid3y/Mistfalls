@@ -9,6 +9,7 @@
  * See docs/03-teknisk-arkitektur.md §5 and docs/01-designdokument.md §11 (one loading screen).
  */
 import { Cache } from 'three'
+import { pub } from './paths'
 
 export type AssetKind = 'model' | 'texture' | 'hdri' | 'audio' | 'data' | 'other'
 
@@ -48,7 +49,7 @@ export function kindFromPath(path: string): AssetKind {
   return 'other'
 }
 
-const MANIFEST_URL = '/assets/assets.json'
+const MANIFEST_URL = pub('/assets/assets.json')
 
 export async function loadManifest(url = MANIFEST_URL): Promise<AssetManifest> {
   const res = await fetch(url)
@@ -129,11 +130,11 @@ export async function preloadAll(
       const entry = entries[next++]!
       progress.current = entry.url
       try {
-        const buf = await fetchWithProgress(entry.url, (d) => {
+        const buf = await fetchWithProgress(pub(entry.url), (d) => {
           progress.loadedBytes += d
           emit()
         })
-        if (cacheable(entry)) Cache.add(entry.url, buf)
+        if (cacheable(entry)) Cache.add(pub(entry.url), buf)
       } catch (err) {
         console.error(err)
         failed.push(entry.url)

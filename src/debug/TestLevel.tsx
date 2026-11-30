@@ -10,7 +10,7 @@
  */
 import { useMemo } from 'react'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
-import { Environment } from '@react-three/drei'
+import { DuskEnvironment } from '../world/DuskEnvironment'
 import {
   CanvasTexture,
   Color,
@@ -132,7 +132,7 @@ export function TestLevel() {
     <>
       <color attach="background" args={['#241d38']} />
       <fog attach="fog" args={['#2c2444', 18, 70]} />
-      <Environment files="/assets/hdri/sunset.exr" environmentIntensity={0.55} />
+      <DuskEnvironment intensity={0.55} />
       <hemisphereLight args={['#9d8ee0', '#1d1628', 0.5]} />
       <directionalLight
         position={[12, 18, 8]}

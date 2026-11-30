@@ -10,12 +10,13 @@ import { useGLTF } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import type { WebGLRenderer } from 'three'
 import { KTX2Loader, type GLTFLoader } from 'three-stdlib'
+import { pub } from './paths'
 
 let ktx2: KTX2Loader | null = null
 
 function getKTX2(gl: WebGLRenderer): KTX2Loader {
   if (!ktx2) {
-    ktx2 = new KTX2Loader().setTranscoderPath('/basis/').detectSupport(gl)
+    ktx2 = new KTX2Loader().setTranscoderPath(pub('/basis/')).detectSupport(gl)
   }
   return ktx2
 }

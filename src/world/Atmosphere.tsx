@@ -2,7 +2,7 @@
  * Dusk: low orange sun through purple mist, cold sky fill, dense exponential fog.
  * The fog colour is also the background so the world dissolves at the edges.
  */
-import { Environment } from '@react-three/drei'
+import { DuskEnvironment } from './DuskEnvironment'
 import { useFrame } from '@react-three/fiber'
 import { useRef } from 'react'
 import type { DirectionalLight } from 'three'
@@ -26,7 +26,7 @@ export function Atmosphere() {
     <>
       <color attach="background" args={[FOG]} />
       <fogExp2 attach="fog" args={[FOG, NO_FOG ? 0.002 : 0.045]} />
-      <Environment files="/assets/hdri/sunset.exr" environmentIntensity={0.35} />
+      <DuskEnvironment intensity={0.35} />
       <hemisphereLight args={['#7c6f9e', '#2a2418', 0.55]} />
       <directionalLight
         ref={sun}
