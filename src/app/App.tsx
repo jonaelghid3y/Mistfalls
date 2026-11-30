@@ -17,6 +17,7 @@ import { Village } from '../world/Village'
 import { VILLAGE_SPAWN } from '../world/layout'
 import { PostFX } from '../world/PostFX'
 import { DevCam } from '../debug/DevCam'
+import { AnimLab } from '../debug/AnimLab'
 import { Particles } from '../vfx/Particles'
 import { SwordTrail } from '../vfx/SwordTrail'
 
@@ -108,7 +109,7 @@ export function App() {
             <Physics timeStep={FIXED_STEP} paused={phase !== 'playing'}>
               <LoopDriver />
               <Systems />
-              {LEVEL === 'test' ? <TestLevel /> : <Village />}
+              {PARAMS.has('animlab') ? <AnimLab /> : LEVEL === 'test' ? <TestLevel /> : <Village />}
               <Player
                 spawn={
                   SPAWN_OVERRIDE

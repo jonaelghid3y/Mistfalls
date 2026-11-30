@@ -25,14 +25,17 @@ export interface CharacterDef {
   visual: CharacterVisual
 }
 
+/** Humanoid animation clips (KayKit Adventurers, CC0), retargeted onto the auto-rig. */
+export const ANIM_URL = pub('/assets/anims/kaykit_humanoid.glb')
+
 export const KATANA: WeaponDef = {
   url: pub('/assets/models/props/weapon_katana.glb'),
   node: 'sword',
   grip: [0.005, 0.79, 0.01],
   tip: [-0.05, 0.01, 0],
   base: [-0.01, 0.6, 0],
-  scale: 0.8,
-  rotation: [-0.84, Math.PI, 0],
+  scale: 0.95,
+  rotation: [-0.35, Math.PI, 0],
 }
 
 const MOVEMENT: MovementTuning = {

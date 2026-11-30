@@ -27,6 +27,11 @@
       "url": "/assets/models/props/weapon_katana.glb",
       "bytes": 253264,
       "kind": "model"
+    },
+    {
+      "url": "/assets/anims/kaykit_humanoid.glb",
+      "bytes": 2260044,
+      "kind": "model"
     }
   ]
 }

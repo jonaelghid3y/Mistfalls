@@ -2,13 +2,16 @@
  * Loads a character glb, auto-rigs it, attaches the weapon to the right hand and drives it
  * with the procedural animator. Swappable through CharacterDef (docs §15.1).
  */
-import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useControls } from 'leva'
-import { Group, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 'three'
+import { Euler, Group, Mesh, MeshStandardMaterial, Object3D, Quaternion, Vector3 } from 'three'
+import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { useModel } from '../core/gltf'
+import { ANIM_URL } from './characterDef'
 import { autoRig, type RigSpec } from './autoRig'
-import { ProcAnimator, type AnimInput } from './procAnim'
+import type { AnimInput } from './procAnim'
+import { ClipAnimator } from './clipAnimator'
 import { weaponTips } from './weaponState'
 
 export interface WeaponDef {
@@ -25,17 +28,26 @@ export interface WeaponDef {
   rotation: [number, number, number]
 }
 
+/** Source weapon socket -> our blade: their sword sits rotated π about Y with the blade on +Y;
+ * our katana's blade runs along -Y from the grip. */
+const SOCKET_FIX = new Quaternion().setFromEuler(new Euler(0, Math.PI, Math.PI))
+const _q = new Quaternion()
+
 interface Props {
   url: string
   rig: RigSpec
   height: number
   weapon?: WeaponDef
-  anim: RefObject<AnimInput>
+  anim?: RefObject<AnimInput>
+  /** Dev contact sheets: simulate this script from 0 to `scrubTo` seconds once, then hold. */
+  script?: (t: number) => AnimInput
+  scrubTo?: number
 }
 
-export function CharacterModel({ url, rig, height, weapon, anim }: Props) {
+export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo = 0 }: Props) {
   const gltf = useModel(url)
   const weaponGltf = useModel(weapon?.url ?? url)
+  const animGltf = useModel(ANIM_URL)
   const root = useRef<Group>(null)
 
   const built = useMemo(() => {
@@ -52,7 +64,7 @@ export function CharacterModel({ url, rig, height, weapon, anim }: Props) {
     gltf.scene.updateMatrixWorld(true)
     const geo = m.geometry.clone().applyMatrix4(m.matrixWorld)
     const rigged = autoRig(geo, mat, rig)
-    const animator = new ProcAnimator(rigged.bones)
+    const animator = new ClipAnimator(skeletonClone(animGltf.scene), animGltf.animations, rigged.bones, rigged.rest, rig)
 
     let blade: Object3D | null = null
     const tip = new Object3D()
@@ -62,8 +74,9 @@ export function CharacterModel({ url, rig, height, weapon, anim }: Props) {
       if (node) {
         const holder = new Group()
         holder.name = 'weaponHolder'
+        // keep the node's own transform: grip/tip/base are measured in the glb's scene space
+        // (zeroing it shifted the blade half a metre off the fist - the "floating sword")
         const w = node.clone(true)
-        w.position.set(0, 0, 0)
         w.traverse((o) => {
           if ((o as Mesh).isMesh) {
             o.castShadow = true
@@ -81,12 +94,16 @@ export function CharacterModel({ url, rig, height, weapon, anim }: Props) {
         scaled.scale.setScalar(weapon.scale / height)
         scaled.add(inner, tip, base)
         holder.add(scaled)
+        // sit in the fist: halfway between the wrist joint and the hand tip (bone-local = model offsets)
+        const j = rig.joints['hand.R']!
+        const t = rig.tips['hand.R'] ?? j
+        holder.position.set((t[0] - j[0]) * 0.5, (t[1] - j[1]) * 0.5, (t[2] - j[2]) * 0.5)
         rigged.bones['hand.R'].add(holder)
         blade = holder
       }
     }
     return { rigged, animator, blade, tip, base }
-  }, [gltf, weaponGltf, rig, weapon, url, height])
+  }, [gltf, weaponGltf, animGltf, rig, weapon, url, height])
 
   const tune = useControls(
     'Weapon grip',
@@ -97,15 +114,24 @@ export function CharacterModel({ url, rig, height, weapon, anim }: Props) {
     },
     { collapsed: true },
   )
+  const gripQ = useMemo(() => new Quaternion().setFromEuler(new Euler(tune.rx, tune.ry, tune.rz)), [tune])
 
-  useEffect(() => {
-    built.blade?.rotation.set(tune.rx, tune.ry, tune.rz)
-  }, [built, tune])
-
+  const scrubbed = useRef(false)
   useFrame((_, delta) => {
-    const a = anim.current
+    if (script) {
+      if (scrubbed.current) return
+      scrubbed.current = true
+      const dt = 1 / 60
+      for (let t = 0; t <= scrubTo + 1e-6; t += dt) step(dt, script(t))
+      return
+    }
+    const a = anim?.current
     if (!a) return
-    built.animator.update(Math.min(delta, 0.05), a)
+    step(Math.min(delta, 0.05), a)
+  }, -15)
+
+  const step = (dt: number, a: AnimInput) => {
+    built.animator.update(dt, a)
     const r = built.animator.rootOut
     const g = root.current
     if (g) {
@@ -114,10 +140,17 @@ export function CharacterModel({ url, rig, height, weapon, anim }: Props) {
       g.rotation.set(r.rotX, r.rotY, 0, 'YXZ')
       g.scale.set(r.scaleXZ, r.scaleY, r.scaleXZ)
     }
+    if (built.blade) {
+      // follow the clip's weapon socket: hand-local = inv(hand model rot) * socket * fix * tweak
+      // (blended toward the fixed hand-keyed grip while an attack is posed by hand)
+      const an = built.animator
+      built.blade.quaternion.copy(_q.copy(an.rt.model['hand.R']).invert()).multiply(an.rt.handSlotR).multiply(SOCKET_FIX)
+      built.blade.quaternion.slerp(gripQ, an.weaponHandW)
+    }
     built.tip.getWorldPosition(weaponTips.tip)
     built.base.getWorldPosition(weaponTips.base)
     weaponTips.valid = !!built.blade
-  }, -15)
+  }
 
   return (
     <group scale={height}>
