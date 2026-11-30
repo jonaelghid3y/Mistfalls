@@ -27,6 +27,7 @@ import { assistFacing, findTargetsInArc } from '../combat/combat'
 import type { Hittable } from '../combat/hittables'
 import { events } from '../core/events'
 import { blinkChain, segmentTargets, SKILLS, skillCooldown, tickCooldowns } from '../combat/skills'
+import { darken, flash, impactFrame, slowMo } from '../vfx/screenFx'
 import { sfx } from '../audio/sfx'
 import {
   approachFactor,
@@ -236,7 +237,12 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
   /** Q: pick a chain of targets and start blinking between them. */
   const startBlink = () => {
     const s = sim
-    blinkChain(s.pos, s.facing, SKILLS.blink.maxTargets, SKILLS.blink.range, SKILLS.blink.hop, s.chain)
+    const B = SKILLS.blink
+    blinkChain(s.pos, s.facing, B.maxTargets, B.range, B.hop, tmp.targets)
+    // few enemies: keep cutting through them from new angles until the flurry is complete
+    s.chain.length = 0
+    const n = tmp.targets.length ? Math.max(tmp.targets.length, B.minStrikes) : 0
+    for (let i = 0; i < n; i++) s.chain.push(tmp.targets[i % tmp.targets.length]!)
     s.mode = 'blink'
     s.attack = null
     s.blinkI = 0
@@ -330,6 +336,10 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         startAttack('iaido', wishX, wishZ, moving)
         s.skillStep = 0
         skillCooldown.iaido = SKILLS.iaido.cooldown
+        // the world holds its breath: dark edges, time crawls through the stance
+        darken(0.75, 1.6)
+        slowMo(0.4, 0.45)
+        sfx.charged()
       } else if (input.peek('skillQ') && skillCooldown.blink === 0) {
         input.consume('skillQ')
         if (moving) s.facing = facingFromDir(wishX, wishZ)
@@ -339,6 +349,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         startAttack('sunder', wishX, wishZ, moving)
         s.skillStep = 0
         skillCooldown.sunder = SKILLS.sunder.cooldown
+        darken(0.5, 1.6)
       } else if (input.consume('attackHeavy') || input.isDown('attackHeavy')) {
         s.mode = 'charge'
         s.chargeT = 0
@@ -385,10 +396,15 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
           dx = tmp.tp.x - s.pos.x
           dz = tmp.tp.z - s.pos.z
           const l = Math.hypot(dx, dz) || 1
-          // land just past the target: the cut goes through it
-          const go = l + h.radius + 0.75
-          dx = (dx / l) * go
-          dz = (dz / l) * go
+          // land just past the target: the cut goes through it. Repeat visits come in at an
+          // angle (alternating), so one enemy gets a star of cuts from all around.
+          const ang = s.blinkI > 0 && s.chain[s.blinkI - 1] === h ? (s.blinkI % 2 ? 0.75 : -0.75) : 0
+          const ux = dx / l
+          const uz = dz / l
+          const rx = ux * Math.cos(ang) - uz * Math.sin(ang)
+          const rz = ux * Math.sin(ang) + uz * Math.cos(ang)
+          dx = tmp.tp.x + rx * (h.radius + 0.8) - s.pos.x
+          dz = tmp.tp.z + rz * (h.radius + 0.8) - s.pos.z
         } else {
           // nothing to chain to: a straight blink forward
           dx = Math.sin(s.facing) * 5
@@ -411,6 +427,11 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         }
         s.blinkAnim = s.blinkI
         s.blinkI++
+        if (s.blinkI === s.chain.length && s.chain.length > 1) {
+          impactFrame(0.06)
+          flash(0.35, 0.2)
+          slowMo(0.4, 0.3)
+        }
       } else if (s.blinkI >= Math.max(1, s.chain.length) && s.blinkT >= B.finish) {
         s.mode = 'move'
       }
@@ -429,10 +450,26 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         if (s.skillStep === 0) {
           // stance: aim at the first thing in a line ahead
           if (moving) s.facing = rotateToward(s.facing, facingFromDir(wishX, wishZ), 720 * DEG * dt)
+          if (u >= I.dashStart - 0.05 && !s.swung) {
+            // the glint: a star of light on the blade just before the draw
+            s.swung = true
+            const gx = s.pos.x + fx * 0.25
+            const gz = s.pos.z + fz * 0.25
+            for (const [ax, ay] of [[0.35, 0], [0, 0.35], [0.22, 0.22], [0.22, -0.22]] as const) {
+              events.emit('slashLine', {
+                from: { x: gx - fz * ax, y: s.pos.y - 0.1 - ay, z: gz + fx * ax },
+                to: { x: gx + fz * ax, y: s.pos.y - 0.1 + ay, z: gz - fx * ax },
+                width: 0.35,
+                life: 0.22,
+              })
+            }
+          }
           if (u >= I.dashStart) {
             s.skillStep = 1
             s.dashFrom.copy(s.pos)
             sfx.swing(true)
+            impactFrame(0.05)
+            flash(0.35, 0.15)
           }
         }
         if (s.skillStep === 1) {
@@ -449,6 +486,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
               life: 0.9,
             })
             addTrauma(0.2)
+            slowMo(0.55, 0.5) // hang in the follow-through
           }
         }
         if (s.skillStep === 2 && u >= I.cutAt) {
@@ -465,7 +503,10 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
             })
             hitTarget(h, { damage: clip.damage, knockback: clip.knockback, lift: clip.lift, heavy: true, hitStopMs: clip.hitStopMs }, s.dashFrom.x, s.dashFrom.z)
           }
-          sfx.charged()
+          sfx.ring()
+          impactFrame(0.09)
+          flash(0.7, 0.35)
+          darken(0, 0.01)
           addTrauma(s.pending.length ? clip.trauma : 0.15)
           if (s.pending.length) gameLoop.localFreeze(PLAYER_ID, clip.hitStopMs)
         }
@@ -490,9 +531,15 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
           s.grounded = false
           sfx.swing(true)
         }
-        if (s.skillStep === 1 && u >= R.slamAt) {
+        if (s.skillStep === 1 && u >= 0.38) {
           s.skillStep = 2
+          slowMo(0.35, 0.35) // hang at the top of the flip
+        }
+        if (s.skillStep === 2 && u >= R.slamAt) {
+          s.skillStep = 3
           s.vy = -18
+          impactFrame(0.08)
+          flash(0.5, 0.25)
           events.emit('sunderWave', { origin: { x: s.pos.x + fx * 0.8, y: s.pos.y, z: s.pos.z + fz * 0.8 }, dirX: fx, dirZ: fz })
           findTargetsInArc(s.pos, s.facing, clip.range, clip.arc, tmp.targets)
           for (const h of tmp.targets) hitTarget(h, clip, s.pos.x, s.pos.z)

@@ -36,4 +36,9 @@ describe('skills', () => {
     expect(got).toContain('enemy_b')
     expect(got).not.toContain('enemy_far')
   })
+
+  it('blink never targets props', () => {
+    for (const h of [target('crate1', 0, 3), target('enemy_a', 0, 8)]) hittables.set(h.id, h)
+    expect(blinkChain(new Vector3(0, 0.5, 0), 0, 6, 11, 7).map((h) => h.id)).toEqual(['enemy_a'])
+  })
 })

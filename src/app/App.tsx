@@ -23,6 +23,7 @@ import { SwordTrail } from '../vfx/SwordTrail'
 import { SlashFX } from '../vfx/SlashFX'
 import { SunderWaves } from '../combat/SunderWaves'
 import { SkillBar } from '../ui/SkillBar'
+import { FlashLight, ScreenFX } from '../vfx/ScreenFX'
 
 /** `?level=test` opens the greybox movement course instead of the village. */
 const PARAMS = new URLSearchParams(window.location.search)
@@ -128,6 +129,7 @@ export function App() {
               <SwordTrail />
               <SlashFX />
               <SunderWaves />
+              <FlashLight />
               <DevCam />
               {debug && <DebugCanvas />}
             </Physics>
@@ -142,6 +144,7 @@ export function App() {
         titleBar={{ title: 'Tuning' }}
       />
       {debug && phase === 'playing' && <DebugHud />}
+      <ScreenFX />
       {phase === 'playing' && <SkillBar />}
       <PlayOverlay />
       <LoadingScreen />

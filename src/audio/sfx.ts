@@ -115,4 +115,38 @@ export const sfx = {
     if (!c) return
     tone(c, c.currentTime, 0.25, 600, 1300, 0.08, 'triangle')
   },
+  /** Blade leaving the scabbard: a bright metallic ring. */
+  draw() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    noise(c, t, 0.22, 3000, 7000, 4, 0.12, 'highpass')
+    tone(c, t + 0.02, 0.5, 2300, 2250, 0.05, 'sine')
+  },
+  /** Blade back home: a short wooden click. */
+  sheathe() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    noise(c, t, 0.15, 3500, 1500, 2, 0.08)
+    tone(c, t + 0.12, 0.05, 900, 700, 0.12, 'triangle')
+  },
+  /** Iaido: long singing ring as the cut lands. */
+  ring() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    tone(c, t, 1.4, 3100, 3000, 0.07, 'sine')
+    tone(c, t, 1.1, 4650, 4600, 0.035, 'sine')
+    noise(c, t, 0.35, 6000, 2000, 1, 0.2, 'highpass')
+  },
+  /** Thunder crack and rumble. */
+  thunder() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    noise(c, t, 0.25, 4000, 800, 0.5, 0.6, 'highpass')
+    noise(c, t + 0.05, 2.2, 900, 60, 0.4, 0.7, 'lowpass')
+    tone(c, t, 0.9, 70, 30, 0.6)
+  },
 }

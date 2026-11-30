@@ -9,6 +9,7 @@ import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { Ground, type StreetShape } from './Ground'
 import { KitProp, type PropPlacement } from './KitProp'
 import { Breakable } from './Breakable'
+import { TrainingDummy } from './TrainingDummy'
 import { Lamp } from './Lamp'
 import { Atmosphere } from './Atmosphere'
 
@@ -125,6 +126,11 @@ export function Village() {
       <Breakable name="crate" pos={[8.5, 0, -7]} rotY={0.1} scale={P} />
       <Breakable name="crate" pos={[9.3, 0, -6.4]} rotY={0.6} scale={P} />
       <Breakable name="barrel" pos={[1, 0, -16]} scale={P} />
+      {/* straw training dummies: stand-in enemies for Q / E until the zombies arrive */}
+      <TrainingDummy pos={[-0.9, 0, 14]} rotY={0.3} />
+      <TrainingDummy pos={[1.5, 0, 12.4]} rotY={-0.4} />
+      <TrainingDummy pos={[-0.4, 0, 10.4]} />
+      <TrainingDummy pos={[1.3, 0, 8.6]} rotY={0.8} />
 
       {/* invisible boundary: the mist hides the edge */}
       <RigidBody type="fixed" colliders={false}>

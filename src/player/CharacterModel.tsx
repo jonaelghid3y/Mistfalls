@@ -9,6 +9,7 @@ import { Euler, Group, Mesh, MeshStandardMaterial, Object3D, Quaternion, Vector3
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { useModel } from '../core/gltf'
 import { ANIM_URL } from './characterDef'
+import { sfx } from '../audio/sfx'
 import { autoRig, type RigSpec } from './autoRig'
 import type { AnimInput } from './procAnim'
 import { ClipAnimator } from './clipAnimator'
@@ -67,6 +68,10 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
     const animator = new ClipAnimator(skeletonClone(animGltf.scene), animGltf.animations, rigged.bones, rigged.rest, rig)
 
     let blade: Object3D | null = null
+    let sword: Group | null = null
+    const bladeHidden = { value: 0 }
+    const hip = new Group()
+    const sheathedAt = new Vector3()
     const tip = new Object3D()
     const base = new Object3D()
     if (weapon) {
@@ -81,6 +86,8 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
           if ((o as Mesh).isMesh) {
             o.castShadow = true
             ;(o as Mesh).frustumCulled = false
+            const mesh = o as Mesh
+            mesh.material = hideBladeMaterial(mesh.material as MeshStandardMaterial, bladeHidden, weapon.base[1], node)
           }
         })
         // inner: model units, pivot at grip
@@ -100,9 +107,40 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
         holder.position.set((t[0] - j[0]) * 0.5, (t[1] - j[1]) * 0.5, (t[2] - j[2]) * 0.5)
         rigged.bones['hand.R'].add(holder)
         blade = holder
+        sword = scaled
+
+        // scabbard on the left hip, hilt forward and up; the blade rests inside it
+        // (in the glb, 'sheath_wrap' is the wooden scabbard body and 'sheath' its fittings)
+        const parts = ['sheath_wrap', 'sheath'].map((n) => weaponGltf.scene.getObjectByName(n)).filter((o) => !!o)
+        if (parts.length) {
+          const k = weapon.scale / height
+          const mouth = new Vector3(0.108, 0.7, 0) // top centre of the scabbard (glb scene space)
+          const shInner = new Group()
+          for (const p of parts) {
+            const c = p.clone(true)
+            c.traverse((o) => {
+              if ((o as Mesh).isMesh) o.castShadow = true
+            })
+            shInner.add(c)
+          }
+          shInner.position.copy(mouth).multiplyScalar(-1)
+          const shScaled = new Group()
+          // a chunkier scabbard than the glb's: it has to swallow the curved blade
+          shScaled.scale.set(k * 1.3, k, k * 2.0)
+          shScaled.add(shInner)
+          hip.add(shScaled)
+          hip.name = 'scabbard'
+          const hipJ = rig.joints.hips!
+          hip.position.set(0.13 - hipJ[0], 0.255 - hipJ[1], 0.05 - hipJ[2])
+          hip.rotation.set(1.36, 0.35, -0.15, 'YXZ')
+          rigged.bones.hips.add(hip)
+          // the sword sits beside the scabbard in the glb: slide it in, guard at the mouth
+          const slide = new Vector3(0.118, 0.1, -0.021)
+          sheathedAt.set(...weapon.grip).add(slide).sub(mouth).multiplyScalar(k)
+        }
       }
     }
-    return { rigged, animator, blade, tip, base }
+    return { rigged, animator, blade, tip, base, sword, hip, sheathedAt, holder: blade, bladeHidden }
   }, [gltf, weaponGltf, animGltf, rig, weapon, url, height])
 
   const tune = useControls(
@@ -117,6 +155,22 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
   const gripQ = useMemo(() => new Quaternion().setFromEuler(new Euler(tune.rx, tune.ry, tune.rz)), [tune])
 
   const scrubbed = useRef(false)
+  // sword drawn for combat, back in the scabbard after a few calm seconds
+  const draw = useRef({ drawn: true, calm: 0 })
+  const setDrawn = (on: boolean) => {
+    const d = draw.current
+    if (d.drawn === on || !built.sword || !built.holder) return
+    d.drawn = on
+    built.bladeHidden.value = on ? 0 : 1
+    if (on) {
+      built.holder.add(built.sword)
+      built.sword.position.set(0, 0, 0)
+    } else {
+      built.hip.add(built.sword)
+      built.sword.position.copy(built.sheathedAt)
+    }
+    built.sword.quaternion.identity()
+  }
   useFrame((_, delta) => {
     if (script) {
       if (scrubbed.current) return
@@ -131,6 +185,21 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
   }, -15)
 
   const step = (dt: number, a: AnimInput) => {
+    const d = draw.current
+    if (a.attack || a.charge > 0) {
+      d.calm = 0
+      if (!d.drawn) {
+        setDrawn(true)
+        if (!script) sfx.draw()
+      }
+    } else {
+      d.calm += dt
+      if (d.drawn && d.calm > 2.6 && a.grounded && a.dodge < 0) {
+        setDrawn(false)
+        if (!script) sfx.sheathe()
+      }
+    }
+    built.animator.armed = d.drawn
     built.animator.update(dt, a)
     const r = built.animator.rootOut
     const g = root.current
@@ -164,4 +233,28 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
       </group>
     </group>
   )
+}
+
+/**
+ * Sword material that can hide everything below the guard (the blade) while it is sheathed:
+ * the glb's straight scabbard can't hold the curved blade, so only the hilt shows.
+ * `guardY` is in glb scene space; the shader works in the node's object space.
+ */
+function hideBladeMaterial(base: MeshStandardMaterial, hidden: { value: number }, guardY: number, node: Object3D) {
+  const m = base.clone()
+  const localGuard = (guardY - node.position.y) / (node.scale.y || 1)
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uHideBlade = hidden
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vObjY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjY = position.y;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vObjY;\nuniform float uHideBlade;')
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>\nif (uHideBlade > 0.5 && vObjY < ${localGuard.toFixed(4)}) discard;`,
+      )
+  }
+  m.customProgramCacheKey = () => 'katana-sheath'
+  return m
 }

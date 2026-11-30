@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { gameLoop } from './loop'
 import { useGame } from '../state/game'
+import { fxTimeScale, tickScreenFx } from '../vfx/screenFx'
 
 /**
  * Drives the fixed-step game loop from R3F's render loop.
@@ -15,11 +15,10 @@ const SLOWMO = Number(new URLSearchParams(window.location.search).get('slowmo') 
 export function LoopDriver() {
   const phase = useGame((s) => s.phase)
 
-  useEffect(() => {
-    gameLoop.timeScale = phase === 'playing' ? SLOWMO : 0
-  }, [phase])
-
   useFrame((_, delta) => {
+    // dramatic slow motion (iaido, sunder) on top of the dev slowmo
+    tickScreenFx(Math.min(delta, 0.1))
+    gameLoop.timeScale = phase === 'playing' ? SLOWMO * fxTimeScale() : 0
     gameLoop.advance(delta)
   }, -50)
 

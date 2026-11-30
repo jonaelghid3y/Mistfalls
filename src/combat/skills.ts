@@ -12,7 +12,7 @@ export type SkillId = 'iaido' | 'blink' | 'sunder'
 
 export const SKILLS = {
   iaido: { cooldown: 3.5, distance: 6.5, width: 1.1, dashStart: 0.3, dashEnd: 0.36, cutAt: 0.78 },
-  blink: { cooldown: 5, maxTargets: 6, range: 11, hop: 7, step: 0.16, finish: 0.3, damage: 2 },
+  blink: { cooldown: 5, maxTargets: 6, minStrikes: 5, range: 11, hop: 7, step: 0.15, finish: 0.35, damage: 2 },
   sunder: { cooldown: 9, slamAt: 0.5, speed: 34, range: 30, width: 1.6 },
 } as const
 
@@ -47,8 +47,8 @@ export function segmentTargets(a: Vector3, b: Vector3, width: number, out: Hitta
 }
 
 /**
- * Blink chain: greedy nearest-next. The first target must be roughly ahead (±110°) and in
- * range; each next one within `hop` metres of the previous. Enemies first, props after.
+ * Blink chain: greedy nearest-next over enemies only (never props). The first target must be
+ * roughly ahead (±110°) and in range; each next one within `hop` metres of the previous.
  */
 export function blinkChain(
   origin: Vector3,
@@ -59,7 +59,7 @@ export function blinkChain(
   out: Hittable[] = [],
 ): Hittable[] {
   out.length = 0
-  const pool = [...hittables.values()].filter((h) => h.alive())
+  const pool = [...hittables.values()].filter((h) => h.alive() && h.id.startsWith('enemy'))
   const used = new Set<string>()
   let cx = origin.x
   let cz = origin.z
@@ -76,7 +76,7 @@ export function blinkChain(
         const ang = Math.abs(wrapAngle(Math.atan2(tp.x - cx, tp.z - cz) - facing))
         if (ang > (110 * Math.PI) / 180) continue
       }
-      const score = d + (h.id.startsWith('enemy') ? 0 : 4)
+      const score = d
       if (score < bestScore) {
         bestScore = score
         best = h

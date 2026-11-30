@@ -21,6 +21,7 @@ export function AnimLab() {
   const n = Number(P.get('n') ?? 6)
   const seq = P.get('seq')
   const v = WANDERER.visual
+  if (P.has('kat') && v.kind === 'autorig' && v.weapon) return <KatanaView url={v.weapon.url} />
   return (
     <>
       <color attach="background" args={['#2b2833']} />
@@ -35,7 +36,7 @@ export function AnimLab() {
               height={WANDERER.height}
               weapon={v.weapon}
               script={SCRIPTS[seq]!.at}
-              scrubTo={(SCRIPTS[seq]!.length * i) / Math.max(1, n - 1)}
+              scrubTo={P.has('at') ? Number(P.get('at')) : (SCRIPTS[seq]!.length * i) / Math.max(1, n - 1)}
             />
           </group>
         ))
@@ -84,5 +85,25 @@ function RawClips({ n }: { n: number }) {
         <primitive key={i} object={o} />
       ))}
     </group>
+  )
+}
+
+/** `?animlab&kat`: the raw weapon glb, to see how sword and scabbard are laid out. */
+function KatanaView({ url }: { url: string }) {
+  const g = useModel(url)
+  const scene = useMemo(() => {
+    const c = g.scene.clone(true)
+    const sh = c.getObjectByName('sheath')
+    if (sh) sh.position.x += 0.4
+    const wr = c.getObjectByName('sheath_wrap')
+    if (wr) wr.position.x += 0.8
+    return c
+  }, [g])
+  return (
+    <>
+      <color attach="background" args={['#2b2833']} />
+      <hemisphereLight args={['#ffffff', '#444455', 1.5]} />
+      <primitive object={scene} />
+    </>
   )
 }

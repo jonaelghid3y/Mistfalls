@@ -32,7 +32,8 @@ const ATTACK_FX: Record<AttackId, { hop?: [number, number] }> = {
 }
 
 const CLIPS = {
-  idle: '2H_Melee_Idle',
+  idle: 'Idle',
+  idleArmed: '2H_Melee_Idle',
   run: 'Running_A',
   sprint: 'Running_B',
   air: 'Jump_Idle',
@@ -40,8 +41,26 @@ const CLIPS = {
   tuck: 'Jump_Land',
 }
 /** Metres travelled per run cycle at our scale: drives clip speed so feet don't slide. */
-const RUN_STRIDE = 1.5
-const SPRINT_STRIDE = 2.4
+// short and quick: a chibi scurries rather than strides
+const RUN_STRIDE = 1.05
+const SPRINT_STRIDE = 1.6
+
+/** Roll: a tight ball, knees to chest, arms hugging the shins. */
+const ROLL_POSE: Partial<Record<Channel, number>> = {
+  'thigh.L.x': -1.75,
+  'thigh.R.x': -1.65,
+  'shin.L.x': 2.3,
+  'shin.R.x': 2.2,
+  'chest.x': 0.85,
+  'spine.x': 0.4,
+  'head.x': 0.6,
+  'upperArm.L.x': -1.25,
+  'upperArm.R.x': -1.15,
+  'foreArm.L.x': -1.1,
+  'foreArm.R.x': -1.0,
+  'upperArm.L.z': 0.35,
+  'upperArm.R.z': -0.35,
+}
 
 const ease = (k: number, dt: number) => 1 - Math.exp(-k * dt)
 
@@ -53,6 +72,10 @@ export class ClipAnimator {
   private readonly pose = new Map<Channel, number>()
   /** 0 = weapon follows the clip's socket, 1 = held in the hand-keyed grip (attacks). */
   weaponHandW = 0
+  /** Sword drawn (combat stance) or sheathed (relaxed idle). Set by the character. */
+  armed = false
+  private armedW = 0
+  private wasRolling = false
   private idleW = 1
   private sprintW = 0
   private airW = 0
@@ -109,11 +132,13 @@ export class ClipAnimator {
     if (run) run.timeScale = MathUtils.clamp((a.speed / RUN_STRIDE) * run.getClip().duration, 0.6, 3.2)
     if (sprint) sprint.timeScale = MathUtils.clamp((a.speed / SPRINT_STRIDE) * sprint.getClip().duration, 0.6, 3.2)
     const idle = this.act(CLIPS.idle)
-    if (idle) idle.timeScale = 1.2
+    if (idle) idle.timeScale = 1.15
+    this.armedW += ((this.armed ? 1 : 0) - this.armedW) * ease(8, tdt)
 
     const w = new Map<string, number>()
     const move = 1 - this.idleW
-    w.set(CLIPS.idle, this.idleW)
+    w.set(CLIPS.idle, this.idleW * (1 - this.armedW))
+    w.set(CLIPS.idleArmed, this.idleW * this.armedW)
     w.set(CLIPS.run, move * (1 - this.sprintW))
     w.set(CLIPS.sprint, (w.get(CLIPS.sprint) ?? 0) + move * this.sprintW)
     const over = (name: string, o: number) => {
@@ -137,12 +162,15 @@ export class ClipAnimator {
       over(CLIPS.land, this.landW * (1 - move * 0.5))
     }
 
-    // ---- roll: tucked body (crouch of the landing clip) + procedural flip ----
+    // ---- roll: crouch base (landing clip) + a hand-keyed ball tuck below + flip ----
     this.dodgeW += ((a.dodge >= 0 ? 1 : 0) - this.dodgeW) * ease(a.dodge >= 0 ? 30 : 12, tdt)
     if (this.dodgeW > 0.01 && land) {
       land.time = land.getClip().duration * 0.4
       over(CLIPS.tuck, this.dodgeW)
     }
+    const rolling = a.dodge >= 0
+    if (this.wasRolling && !rolling) this.squash = Math.max(this.squash, 0.55) // pop out of the ball
+    this.wasRolling = rolling
 
     // ---- attacks and charge are hand-keyed (attacks.ts), layered on after the retarget ----
     this.chargeW += ((a.charge > 0 ? 1 : 0) - this.chargeW) * ease(a.charge > 0 ? 14 : 20, tdt)
@@ -161,6 +189,30 @@ export class ClipAnimator {
     let hop = 0
     let spin = 0
     let flip = 0
+    // ball tuck
+    if (this.dodgeW > 0.01) {
+      const tuck = this.dodgeW * (rolling ? Math.sin(Math.min(1, a.dodge * 1.2 + 0.15) * Math.PI) * 0.5 + 0.5 : 1)
+      this.pose.clear()
+      for (const [ch, v] of Object.entries(ROLL_POSE) as Array<[Channel, number]>) this.pose.set(ch, v)
+      this.blendPose(tuck)
+    }
+    // chibi bounce on top of the run clip: a little hop every step, waddle, head bob
+    const runAct = this.act(a.sprint ? CLIPS.sprint : CLIPS.run)
+    const bounceW = move * (1 - this.airW) * (1 - this.attackW) * (1 - this.dodgeW)
+    let bounceY = 0
+    let stepSquash = 0
+    if (runAct && bounceW > 0.01) {
+      const p = (runAct.time / runAct.getClip().duration) * Math.PI * 2
+      const s1 = Math.sin(p)
+      const up = Math.abs(s1) // two bumps per cycle = one per step
+      bounceY = (0.035 + 0.02 * this.sprintW) * up * bounceW
+      stepSquash = Math.pow(1 - up, 4) * 0.07 * bounceW
+      this.mulLocal('spine', -0.16 * bounceW, s1 * 0.12 * bounceW, 0) // upright, chest twists
+      this.mulLocal('hips', 0, 0, s1 * 0.12 * bounceW) // waddle
+      this.mulLocal('head', 0.08 * up * bounceW, 0, -s1 * 0.1 * bounceW)
+      this.mulLocal('upperArm.L', 0, 0, 0.25 * bounceW) // arms a bit out, cartoon balance
+      this.mulLocal('upperArm.R', 0, 0, -0.25 * bounceW * (1 - this.armedW * 0.6))
+    }
     if (this.chargeW > 0.001) {
       const cw = this.chargeW * MathUtils.smoothstep(a.charge || 1, 0, 0.35)
       this.pose.clear()
@@ -208,9 +260,10 @@ export class ClipAnimator {
     this.squash = Math.max(0, this.squash - tdt * 5)
     const sq = Math.sin(Math.min(1, this.squash) * Math.PI) * 0.16
     const st = MathUtils.clamp(hop, -0.1, 0.3)
-    this.rootOut.scaleY = 1 - sq + st * 0.5
-    this.rootOut.scaleXZ = 1 + sq * 0.5 - st * 0.25
-    this.rootOut.y = hop + (a.dodge >= 0 ? Math.sin(Math.min(1, a.dodge) * Math.PI) * 0.06 : 0)
+    const ball = rolling ? Math.sin(Math.min(1, a.dodge) * Math.PI) : 0
+    this.rootOut.scaleY = 1 - sq + st * 0.5 - stepSquash - ball * 0.1
+    this.rootOut.scaleXZ = 1 + sq * 0.5 - st * 0.25 + stepSquash * 0.5 + ball * 0.06
+    this.rootOut.y = hop + bounceY + ball * 0.07
   }
 
   /** Slerp each posed bone's local rotation toward the hand-keyed Euler pose (order YXZ). */

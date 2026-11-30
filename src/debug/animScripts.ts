@@ -33,6 +33,8 @@ function chain(ids: AttackId[], t: number, a: AnimInput) {
 
 export const SCRIPTS: Record<string, { length: number; at: (t: number) => AnimInput }> = {
   idle: { length: 1, at: () => base() },
+  // calm for 3 s (sword goes back in the scabbard), then run
+  sheathed: { length: 4, at: (t) => (t < 3.2 ? base() : { ...base(), speed: 4.5, speed01: 0.7 }) },
   run: { length: 0.5, at: () => ({ ...base(), speed: 4.5, speed01: 0.7 }) },
   sprint: { length: 0.5, at: () => ({ ...base(), speed: 6.5, speed01: 1, sprint: true }) },
   roll: {

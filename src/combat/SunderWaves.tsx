@@ -143,8 +143,8 @@ export function SunderWaves() {
         w.hit.add(s.id)
         s.split(w.origin.x, w.origin.z, w.dirX, w.dirZ)
         events.emit('structureSplit', { id: s.id, position: { x: s.x, y: 0, z: s.z } })
-        addTrauma(0.6)
-        sfx.hit('wood', true)
+        addTrauma(0.15)
+        sfx.swing(true)
       }
       // ground scar: a puff of grit every ~1.5 m
       if (Math.floor(w.dist / 1.5) !== Math.floor(d0 / 1.5)) {
