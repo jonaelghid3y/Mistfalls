@@ -9,7 +9,10 @@ const CONTROLS: Array<[string, string]> = [
   ['Space', 'Roll'],
   ['Left click', 'Slash (tap for combo)'],
   ['Right click', 'Hold to charge, release to spin'],
-  ['Q', 'Kick'],
+  ['E', 'Iaido: dash through, they fall apart'],
+  ['Q', 'Blink strike from enemy to enemy'],
+  ['R', 'Sunder: a slash wave that splits houses'],
+  ['F', 'Kick'],
   ['Esc / P', 'Pause'],
 ]
 

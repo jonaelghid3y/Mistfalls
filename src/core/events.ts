@@ -34,6 +34,12 @@ export interface GameEvents {
   checkpointReached: { id: string }
   actStarted: { act: number }
   footstep: { surface: string; position: Vec3Like; sprint: boolean }
+  /** A bright cut line in the air (iaido dash, blink strikes, delayed cuts). */
+  slashLine: { from: Vec3Like; to: Vec3Like; width: number; life: number }
+  /** R: a giant slash wave leaves the blade. */
+  sunderWave: { origin: Vec3Like; dirX: number; dirZ: number }
+  /** A building was cut in half. */
+  structureSplit: { id: string; position: Vec3Like }
 }
 
 export type EventName = keyof GameEvents

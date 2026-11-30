@@ -20,6 +20,9 @@ import { DevCam } from '../debug/DevCam'
 import { AnimLab } from '../debug/AnimLab'
 import { Particles } from '../vfx/Particles'
 import { SwordTrail } from '../vfx/SwordTrail'
+import { SlashFX } from '../vfx/SlashFX'
+import { SunderWaves } from '../combat/SunderWaves'
+import { SkillBar } from '../ui/SkillBar'
 
 /** `?level=test` opens the greybox movement course instead of the village. */
 const PARAMS = new URLSearchParams(window.location.search)
@@ -123,6 +126,8 @@ export function App() {
               <FollowCamera />
               <Particles />
               <SwordTrail />
+              <SlashFX />
+              <SunderWaves />
               <DevCam />
               {debug && <DebugCanvas />}
             </Physics>
@@ -137,6 +142,7 @@ export function App() {
         titleBar={{ title: 'Tuning' }}
       />
       {debug && phase === 'playing' && <DebugHud />}
+      {phase === 'playing' && <SkillBar />}
       <PlayOverlay />
       <LoadingScreen />
     </>

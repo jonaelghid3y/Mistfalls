@@ -23,10 +23,12 @@ import { Retargeter } from './retarget'
 const ATTACK_FX: Record<AttackId, { hop?: [number, number] }> = {
   light1: { hop: [0.4, 0.03] },
   light2: { hop: [0.4, 0.03] },
-  light3: { hop: [0.32, 0.16] },
+  light3: {},
   heavy: { hop: [0.2, 0.1] },
   kick: { hop: [0.38, 0.07] },
   runSlash: { hop: [0.25, 0.08] },
+  iaido: {},
+  sunder: {},
 }
 
 const CLIPS = {
@@ -158,6 +160,7 @@ export class ClipAnimator {
     this.rt.apply()
     let hop = 0
     let spin = 0
+    let flip = 0
     if (this.chargeW > 0.001) {
       const cw = this.chargeW * MathUtils.smoothstep(a.charge || 1, 0, 0.35)
       this.pose.clear()
@@ -174,6 +177,8 @@ export class ClipAnimator {
       if (a.attack) {
         if (vis.hop) hop = hopCurve(u, vis.hop[0]) * vis.hop[1]
         spin = this.pose.get('root.rotY') ?? 0
+        flip = this.pose.get('root.rotX') ?? 0
+        hop += this.pose.get('root.y') ?? 0
       }
     }
     this.weaponHandW = Math.max(this.attackW, this.chargeW)
@@ -198,12 +203,13 @@ export class ClipAnimator {
       const e = 1 - Math.pow(1 - Math.min(1, a.dodge * 1.1), 2.2)
       rotX = e * Math.PI * 2
     }
-    this.rootOut.rotX = rotX
+    this.rootOut.rotX = rotX + flip
     this.rootOut.rotY = spin
     this.squash = Math.max(0, this.squash - tdt * 5)
     const sq = Math.sin(Math.min(1, this.squash) * Math.PI) * 0.16
-    this.rootOut.scaleY = 1 - sq + hop * 0.6
-    this.rootOut.scaleXZ = 1 + sq * 0.5 - hop * 0.3
+    const st = MathUtils.clamp(hop, -0.1, 0.3)
+    this.rootOut.scaleY = 1 - sq + st * 0.5
+    this.rootOut.scaleXZ = 1 + sq * 0.5 - st * 0.25
     this.rootOut.y = hop + (a.dodge >= 0 ? Math.sin(Math.min(1, a.dodge) * Math.PI) * 0.06 : 0)
   }
 

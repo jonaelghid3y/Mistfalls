@@ -11,7 +11,7 @@ import {
   type RapierCollider,
   type RapierRigidBody,
 } from '@react-three/rapier'
-import type { KinematicCharacterController } from '@dimforge/rapier3d-compat'
+import { QueryFilterFlags, type KinematicCharacterController } from '@dimforge/rapier3d-compat'
 import { useControls, folder } from 'leva'
 import { Group, MathUtils, Vector3 } from 'three'
 import { gameLoop } from '../core/loop'
@@ -26,6 +26,7 @@ import { combatState } from './combatState'
 import { assistFacing, findTargetsInArc } from '../combat/combat'
 import type { Hittable } from '../combat/hittables'
 import { events } from '../core/events'
+import { blinkChain, segmentTargets, SKILLS, skillCooldown, tickCooldowns } from '../combat/skills'
 import { sfx } from '../audio/sfx'
 import {
   approachFactor,
@@ -93,7 +94,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       prevFacing: spawnFacing,
       grounded: true,
       airTime: 0,
-      mode: 'move' as 'move' | 'dodge' | 'attack' | 'charge',
+      mode: 'move' as 'move' | 'dodge' | 'attack' | 'charge' | 'blink',
       attack: null as AttackClip | null,
       attackT: 0,
       attackPower: 1,
@@ -110,6 +111,15 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       landed: 0,
       skid: 0,
       accel: 0,
+      // skills
+      ghost: false,
+      skillStep: 0,
+      dashFrom: new Vector3(),
+      pending: [] as Hittable[],
+      chain: [] as Hittable[],
+      blinkI: 0,
+      blinkT: 0,
+      blinkAnim: 0,
     }),
     // spawn is a tuple literal; only the definition matters for identity
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -156,7 +166,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
   })
 
   const tmp = useMemo(
-    () => ({ move: { x: 0, y: 0 }, wish: { x: 0, y: 0 }, targets: [] as Hittable[], tp: new Vector3() }),
+    () => ({ move: { x: 0, y: 0 }, wish: { x: 0, y: 0 }, targets: [] as Hittable[], tp: new Vector3(), tp2: new Vector3() }),
     [],
   )
 
@@ -195,6 +205,58 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     sfx.roll()
   }
 
+  /** Land one hit on a target: damage, knockback, hit-stop, particles, sound. */
+  const hitTarget = (
+    h: Hittable,
+    o: { damage: number; knockback: number; lift: number; heavy: boolean; hitStopMs: number },
+    fromX: number,
+    fromZ: number,
+  ) => {
+    h.position(tmp.tp)
+    let dx = tmp.tp.x - fromX
+    let dz = tmp.tp.z - fromZ
+    const l = Math.hypot(dx, dz) || 1
+    dx /= l
+    dz /= l
+    h.onHit({ attacker: PLAYER_ID, dirX: dx, dirZ: dz, ...o })
+    gameLoop.localFreeze(h.id, o.hitStopMs)
+    events.emit('hit', {
+      attacker: PLAYER_ID,
+      target: h.id,
+      damage: o.damage,
+      knockback: o.knockback,
+      heavy: o.heavy,
+      material: h.material,
+      point: { x: tmp.tp.x - dx * h.radius * 0.6, y: tmp.tp.y, z: tmp.tp.z - dz * h.radius * 0.6 },
+      normal: { x: -dx, y: 0, z: -dz },
+    })
+    sfx.hit(h.material, o.heavy)
+  }
+
+  /** Q: pick a chain of targets and start blinking between them. */
+  const startBlink = () => {
+    const s = sim
+    blinkChain(s.pos, s.facing, SKILLS.blink.maxTargets, SKILLS.blink.range, SKILLS.blink.hop, s.chain)
+    s.mode = 'blink'
+    s.attack = null
+    s.blinkI = 0
+    s.blinkT = SKILLS.blink.step // first hop on this step
+    s.vel.set(0, 0, 0)
+    s.vy = 0
+    skillCooldown.blink = SKILLS.blink.cooldown
+  }
+
+  /** Move the body through enemies (they are dynamic bodies; walls still stop us). */
+  const ghostMove = (dx: number, dz: number) => {
+    const c = controller.current
+    const col = collider.current
+    if (!c || !col) return
+    c.computeColliderMovement(col, { x: dx, y: 0, z: dz }, QueryFilterFlags.EXCLUDE_DYNAMIC)
+    const mv = c.computedMovement()
+    sim.pos.x += mv.x
+    sim.pos.z += mv.z
+  }
+
   useFixedStep(() => {
     const s = sim
     s.prev.copy(s.pos)
@@ -205,6 +267,8 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     const rb = body.current
     if (dt === 0 || !c || !col || !rb) return
     const m = def.movement
+    tickCooldowns(dt)
+    s.ghost = false
 
     // ---- intent ----
     input.move(tmp.move)
@@ -261,6 +325,20 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         startAttack(fast ? 'runSlash' : 'light1', wishX, wishZ, moving)
       } else if (input.consume('kick')) {
         startAttack('kick', wishX, wishZ, moving)
+      } else if (input.peek('skillE') && skillCooldown.iaido === 0) {
+        input.consume('skillE')
+        startAttack('iaido', wishX, wishZ, moving)
+        s.skillStep = 0
+        skillCooldown.iaido = SKILLS.iaido.cooldown
+      } else if (input.peek('skillQ') && skillCooldown.blink === 0) {
+        input.consume('skillQ')
+        if (moving) s.facing = facingFromDir(wishX, wishZ)
+        startBlink()
+      } else if (input.peek('skillR') && skillCooldown.sunder === 0) {
+        input.consume('skillR')
+        startAttack('sunder', wishX, wishZ, moving)
+        s.skillStep = 0
+        skillCooldown.sunder = SKILLS.sunder.cooldown
       } else if (input.consume('attackHeavy') || input.isDown('attackHeavy')) {
         s.mode = 'charge'
         s.chargeT = 0
@@ -289,10 +367,147 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       }
     }
 
+    // ---- Q: blink chain ----
+    if (s.mode === 'blink') {
+      const B = SKILLS.blink
+      s.vel.set(0, 0, 0)
+      s.vy = 0
+      s.ghost = true
+      s.blinkT += dt
+      if (s.blinkI < Math.max(1, s.chain.length) && s.blinkT >= B.step) {
+        s.blinkT = 0
+        const from = tmp.tp2.copy(s.pos)
+        const h = s.chain[s.blinkI]
+        let dx: number
+        let dz: number
+        if (h && h.alive()) {
+          h.position(tmp.tp)
+          dx = tmp.tp.x - s.pos.x
+          dz = tmp.tp.z - s.pos.z
+          const l = Math.hypot(dx, dz) || 1
+          // land just past the target: the cut goes through it
+          const go = l + h.radius + 0.75
+          dx = (dx / l) * go
+          dz = (dz / l) * go
+        } else {
+          // nothing to chain to: a straight blink forward
+          dx = Math.sin(s.facing) * 5
+          dz = Math.cos(s.facing) * 5
+        }
+        s.facing = Math.atan2(dx, dz)
+        s.prev.copy(s.pos)
+        ghostMove(dx, dz)
+        s.prev.copy(s.pos) // teleport: no interpolation smear
+        events.emit('slashLine', {
+          from: { x: from.x, y: from.y + 0.05, z: from.z },
+          to: { x: s.pos.x, y: s.pos.y + 0.05, z: s.pos.z },
+          width: 0.9,
+          life: 0.45,
+        })
+        sfx.swing(true)
+        if (h && h.alive()) {
+          hitTarget(h, { damage: B.damage, knockback: 4, lift: 0.3, heavy: true, hitStopMs: 60 }, from.x, from.z)
+          addTrauma(0.15)
+        }
+        s.blinkAnim = s.blinkI
+        s.blinkI++
+      } else if (s.blinkI >= Math.max(1, s.chain.length) && s.blinkT >= B.finish) {
+        s.mode = 'move'
+      }
+    }
+
     // ---- attack in progress ----
     if (s.mode === 'attack' && s.attack) {
       const clip = s.attack
       s.attackT += dt
+      const u = s.attackT / clip.duration
+      if (clip.id === 'iaido') {
+        const I = SKILLS.iaido
+        s.vel.set(0, 0, 0)
+        const fx = Math.sin(s.facing)
+        const fz = Math.cos(s.facing)
+        if (s.skillStep === 0) {
+          // stance: aim at the first thing in a line ahead
+          if (moving) s.facing = rotateToward(s.facing, facingFromDir(wishX, wishZ), 720 * DEG * dt)
+          if (u >= I.dashStart) {
+            s.skillStep = 1
+            s.dashFrom.copy(s.pos)
+            sfx.swing(true)
+          }
+        }
+        if (s.skillStep === 1) {
+          s.ghost = true
+          const win = (I.dashEnd - I.dashStart) * clip.duration
+          ghostMove(fx * (I.distance / win) * dt, fz * (I.distance / win) * dt)
+          if (u >= I.dashEnd) {
+            s.skillStep = 2
+            segmentTargets(s.dashFrom, s.pos, I.width, s.pending)
+            events.emit('slashLine', {
+              from: { x: s.dashFrom.x, y: s.dashFrom.y, z: s.dashFrom.z },
+              to: { x: s.pos.x, y: s.pos.y, z: s.pos.z },
+              width: 1.2,
+              life: 0.9,
+            })
+            addTrauma(0.2)
+          }
+        }
+        if (s.skillStep === 2 && u >= I.cutAt) {
+          // the sheath clicks: everything that was passed falls apart at once
+          s.skillStep = 3
+          for (const h of s.pending) {
+            if (!h.alive()) continue
+            h.position(tmp.tp)
+            events.emit('slashLine', {
+              from: { x: tmp.tp.x - fz * 0.8, y: tmp.tp.y + 0.5, z: tmp.tp.z + fx * 0.8 },
+              to: { x: tmp.tp.x + fz * 0.8, y: tmp.tp.y - 0.4, z: tmp.tp.z - fx * 0.8 },
+              width: 0.5,
+              life: 0.4,
+            })
+            hitTarget(h, { damage: clip.damage, knockback: clip.knockback, lift: clip.lift, heavy: true, hitStopMs: clip.hitStopMs }, s.dashFrom.x, s.dashFrom.z)
+          }
+          sfx.charged()
+          addTrauma(s.pending.length ? clip.trauma : 0.15)
+          if (s.pending.length) gameLoop.localFreeze(PLAYER_ID, clip.hitStopMs)
+        }
+        if (u >= 1 || (u >= clip.canCancel && moving)) {
+          s.mode = 'move'
+          s.attack = null
+        }
+      } else if (clip.id === 'sunder') {
+        const R = SKILLS.sunder
+        const fx = Math.sin(s.facing)
+        const fz = Math.cos(s.facing)
+        const lw = (clip.lungeEnd - clip.lungeStart) * clip.duration
+        if (u >= clip.lungeStart && u < clip.lungeEnd) {
+          s.vel.x = (fx * clip.lunge) / lw
+          s.vel.z = (fz * clip.lunge) / lw
+        } else {
+          s.vel.multiplyScalar(1 - approachFactor(dt, 0.06))
+        }
+        if (s.skillStep === 0 && u >= 0.14) {
+          s.skillStep = 1
+          s.vy = 8.5 // leap
+          s.grounded = false
+          sfx.swing(true)
+        }
+        if (s.skillStep === 1 && u >= R.slamAt) {
+          s.skillStep = 2
+          s.vy = -18
+          events.emit('sunderWave', { origin: { x: s.pos.x + fx * 0.8, y: s.pos.y, z: s.pos.z + fz * 0.8 }, dirX: fx, dirZ: fz })
+          findTargetsInArc(s.pos, s.facing, clip.range, clip.arc, tmp.targets)
+          for (const h of tmp.targets) hitTarget(h, clip, s.pos.x, s.pos.z)
+          gameLoop.localFreeze(PLAYER_ID, clip.hitStopMs)
+          addTrauma(clip.trauma)
+          sfx.hit('stone', true)
+        }
+        if (u >= 1 || (u >= clip.canCancel && moving)) {
+          s.mode = 'move'
+          s.attack = null
+        }
+      }
+    }
+    if (s.mode === 'attack' && s.attack && !s.attack.skill) {
+      const clip = s.attack
       const u = s.attackT / clip.duration
       // buffer the next light press for the combo
       if (clip.next && u > 0.12 && input.consume('attackLight')) s.comboQueued = true
@@ -324,35 +539,19 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
           for (const h of tmp.targets) {
             if (s.hitIds.has(h.id)) continue
             s.hitIds.add(h.id)
-            h.position(tmp.tp)
-            let dx = tmp.tp.x - s.pos.x
-            let dz = tmp.tp.z - s.pos.z
-            const l = Math.hypot(dx, dz) || 1
-            dx /= l
-            dz /= l
             const p = s.attackPower
-            h.onHit({
-              attacker: PLAYER_ID,
-              dirX: dx,
-              dirZ: dz,
-              damage: clip.damage * p,
-              knockback: clip.knockback * p,
-              lift: clip.lift,
-              heavy: clip.heavy,
-              hitStopMs: clip.hitStopMs,
-            })
-            gameLoop.localFreeze(h.id, clip.hitStopMs * (clip.heavy ? p : 1))
-            events.emit('hit', {
-              attacker: PLAYER_ID,
-              target: h.id,
-              damage: clip.damage * p,
-              knockback: clip.knockback * p,
-              heavy: clip.heavy,
-              material: h.material,
-              point: { x: tmp.tp.x - dx * h.radius * 0.6, y: tmp.tp.y, z: tmp.tp.z - dz * h.radius * 0.6 },
-              normal: { x: -dx, y: 0, z: -dz },
-            })
-            sfx.hit(h.material, clip.heavy)
+            hitTarget(
+              h,
+              {
+                damage: clip.damage * p,
+                knockback: clip.knockback * p,
+                lift: clip.lift,
+                heavy: clip.heavy,
+                hitStopMs: clip.hitStopMs * (clip.heavy ? p : 1),
+              },
+              s.pos.x,
+              s.pos.z,
+            )
             landed = true
           }
           if (landed) {
@@ -406,12 +605,17 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     s.skid = Math.max(0, s.skid - dt * 4)
 
     // ---- gravity ----
-    if (s.grounded && s.vy <= 0) s.vy = -2
+    if (s.mode === 'blink') s.vy = 0
+    else if (s.grounded && s.vy <= 0) s.vy = -2
     else s.vy = Math.max(-m.maxFallSpeed, s.vy - t.gravity * dt)
 
     // ---- collide & slide ----
     const fallSpeed = -s.vy
-    c.computeColliderMovement(col, { x: s.vel.x * dt, y: s.vy * dt, z: s.vel.z * dt })
+    c.computeColliderMovement(
+      col,
+      { x: s.vel.x * dt, y: s.vy * dt, z: s.vel.z * dt },
+      s.ghost ? QueryFilterFlags.EXCLUDE_DYNAMIC : undefined,
+    )
     const mv = c.computedMovement()
     const wasGrounded = s.grounded
     s.grounded = c.computedGrounded()
@@ -474,7 +678,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     playerState.grounded = s.grounded
     playerState.sprinting = s.sprinting
     playerState.dodging = s.mode === 'dodge'
-    playerState.invulnerable = s.mode === 'dodge' && s.dodgeT < def.movement.dodge.iFrames
+    playerState.invulnerable = (s.mode === 'dodge' && s.dodgeT < def.movement.dodge.iFrames) || s.mode === 'blink' || s.ghost
     playerState.stamina = s.stamina.value
     playerState.staminaMax = def.movement.stamina.max
 
@@ -490,6 +694,12 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     an.skid = s.skid
     an.attack = s.mode === 'attack' && s.attack ? s.attack.id : null
     an.attackT = s.attack ? s.attackT : 0
+    if (s.mode === 'blink') {
+      // each blink shows the follow-through of a slash, alternating sides
+      const clip = ATTACKS[s.blinkAnim % 2 ? 'light2' : 'light1']
+      an.attack = clip.id
+      an.attackT = clip.duration * Math.min(0.95, clip.hitEnd + (s.blinkT / SKILLS.blink.step) * 0.25)
+    }
     an.charge = s.mode === 'charge' ? Math.max(0.02, s.charge) : 0
     an.frozen = gameLoop.isFrozen(PLAYER_ID)
     combatState.attack = an.attack

@@ -24,18 +24,18 @@ const STREETS: StreetShape[] = [
 const R = Math.PI / 2
 const STATIC: PropPlacement[] = [
   // west side of the main street (fronts face +X toward the street)
-  { name: 'house_cottage', pos: [-6.4, 0, 15.5], rotY: R, scale: H, solid: 0.8, solidH: 0.6 },
-  { name: 'house_shop', pos: [-6.6, 0, 8.8], rotY: R + 0.05, scale: H, solid: 0.8, solidH: 0.6 },
-  { name: 'house_cottage', pos: [-7.4, 0, 2.2], rotY: R + 0.2, scale: H, solid: 0.8, solidH: 0.6 },
+  { name: 'house_cottage', pos: [-6.4, 0, 15.5], rotY: R, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
+  { name: 'house_shop', pos: [-6.6, 0, 8.8], rotY: R + 0.05, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
+  { name: 'house_cottage', pos: [-7.4, 0, 2.2], rotY: R + 0.2, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
   // east side (fronts face -X)
-  { name: 'house_shop', pos: [6.4, 0, 16.5], rotY: -R, scale: H, solid: 0.8, solidH: 0.6 },
-  { name: 'house_cottage', pos: [6.6, 0, 9.8], rotY: -R - 0.06, scale: H, solid: 0.8, solidH: 0.6 },
-  { name: 'house_shop', pos: [7.6, 0, 2.8], rotY: -R - 0.25, scale: H, solid: 0.8, solidH: 0.6 },
+  { name: 'house_shop', pos: [6.4, 0, 16.5], rotY: -R, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
+  { name: 'house_cottage', pos: [6.6, 0, 9.8], rotY: -R - 0.06, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
+  { name: 'house_shop', pos: [7.6, 0, 2.8], rotY: -R - 0.25, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
   // around the plaza and the north end
-  { name: 'house_cottage', pos: [-8.2, 0, -11], rotY: R * 0.55, scale: H, solid: 0.8, solidH: 0.6 },
-  { name: 'house_shop', pos: [8.6, 0, -13.5], rotY: -R * 0.5, scale: H, solid: 0.8, solidH: 0.6 },
-  { name: 'house_cottage', pos: [-3.6, 0, -20.5], rotY: 0.12, scale: H, solid: 0.8, solidH: 0.6 },
-  { name: 'house_shop', pos: [4.2, 0, -21.5], rotY: -0.2, scale: H, solid: 0.8, solidH: 0.6 },
+  { name: 'house_cottage', pos: [-8.2, 0, -11], rotY: R * 0.55, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
+  { name: 'house_shop', pos: [8.6, 0, -13.5], rotY: -R * 0.5, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
+  { name: 'house_cottage', pos: [-3.6, 0, -20.5], rotY: 0.12, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
+  { name: 'house_shop', pos: [4.2, 0, -21.5], rotY: -0.2, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
   { name: 'windmill', pos: [-16, 0, -4], rotY: 0.6, scale: 24, solid: 0.55, solidH: 0.8 },
   // plaza
   { name: 'well', pos: [0, 0, -4], scale: P, solid: 0.85 },
@@ -56,6 +56,13 @@ const STATIC: PropPlacement[] = [
 
 /** Dev aid: `?lite` skips houses and grass (fast headless screenshots of combat). */
 const LITE = new URLSearchParams(window.location.search).has('lite')
+/** With `?lite`, `&house=x,z` keeps the one house nearest that point (testing the R split). */
+const KEEP = new URLSearchParams(window.location.search).get('house')?.split(',').map(Number)
+const keepHouse = (p: PropPlacement) =>
+  !!KEEP &&
+  STATIC.filter((q) => q.name.startsWith('house')).reduce((a, b) =>
+    Math.hypot(a.pos[0] - KEEP[0]!, a.pos[2] - KEEP[1]!) < Math.hypot(b.pos[0] - KEEP[0]!, b.pos[2] - KEEP[1]!) ? a : b,
+  ) === p
 
 const GRASS = ['grass_A', 'grass_B', 'grass_C', 'grass_D', 'grass_E', 'grass_F', 'grass_G']
 
@@ -93,7 +100,7 @@ export function Village() {
       <Suspense fallback={null}>
         <Ground streets={STREETS} />
       </Suspense>
-      {(LITE ? STATIC.filter((p) => !p.name.startsWith('house')) : STATIC).map((p, i) => (
+      {(LITE ? STATIC.filter((p) => !p.name.startsWith('house') || keepHouse(p)) : STATIC).map((p, i) => (
         <KitProp key={i} {...p} />
       ))}
       {(LITE ? [] : FOLIAGE).map((p, i) => (
