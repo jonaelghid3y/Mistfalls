@@ -6,6 +6,7 @@
 | [02-assetlista.md](02-assetlista.md) | Alla modeller, animationer, texturer, VFX och ljud, med källor och tekniska krav |
 | [03-teknisk-arkitektur.md](03-teknisk-arkitektur.md) | Stack (React, TypeScript, Three.js/R3F, Rapier), struktur, system, prestandabudget, risker |
 | [04-implementationsspecar.md](04-implementationsspecar.md) | Assetproduktion och milstolpar M0–M6 med uppgifter och acceptanskriterier |
+| [05-banplan.md](05-banplan.md) | Banans layout: zoner, skog, flod, vattenfall, fiendemöten, dimma, assets och Tripo-förslag, prestanda |
 | [referenser/](referenser/) | Jonaels stämningsbilder |
 
 ---
