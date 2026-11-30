@@ -30,6 +30,14 @@ export interface ShambleStyle {
   restPull?: number
   /** Head loll amount (1 = full floppy zombie head). */
   loll?: number
+  /**
+   * The Mixamo zombie walk/run/idle (zombie pack) as the base: 0 off .. 1 full. locoArms
+   * false keeps the arms out of it (the brute's long arms hang their own way).
+   */
+  loco?: number
+  locoArms?: boolean
+  /** Speed (m/s) at which the walk turns into the run. */
+  runAt?: number
 }
 
 export interface ZombieAnimIn {
@@ -56,6 +64,12 @@ export interface ComboSource {
   clips: AnimationClip[]
 }
 
+/** The zombie pack's locomotion (Mixamo, /assets/anims/zombie_moves.glb). */
+export interface MoveSource {
+  root: Object3D
+  clips: AnimationClip[]
+}
+
 const CLIP = { idle: 'Idle', walk: 'Walking_A', hit: 'Hit_A', death: 'Death_A' }
 
 const PULL_ARMS: BoneName[] = ['upperArm.L', 'foreArm.L', 'hand.L', 'upperArm.R', 'foreArm.R', 'hand.R']
@@ -73,6 +87,10 @@ export class ZombieAnimator {
   private comboW = 0
   private readonly combo: Retargeter | null = null
   private readonly comboActs: AnimationAction[] = []
+  private readonly moves: Retargeter | null = null
+  private readonly moveActs = new Map<string, { act: AnimationAction; speed: number }>()
+  private runW = 0
+  private locoW = 0
   private readonly saved = {} as Record<BoneName, Quaternion>
   private readonly savedHips = new Vector3()
   private time = Math.random() * 10
@@ -90,8 +108,29 @@ export class ZombieAnimator {
     spec: RigSpec,
     private readonly style: ShambleStyle,
     comboSrc?: ComboSource,
+    moveSrc?: MoveSource,
   ) {
     this.rt = new Retargeter(srcRoot, bones, rest, spec)
+    for (const b of BONE_NAMES) this.saved[b] = new Quaternion()
+    if (moveSrc && style.loco) {
+      this.moves = new Retargeter(moveSrc.root, bones, rest, spec, MIXAMO_MAP, MIXAMO_NAMES, this.rt.slotRest)
+      // how far each clip carries the body per second at our scale (its hips travel), so the
+      // feet stay planted at any chase speed
+      const hips = moveSrc.root.getObjectByName('mixamorigHips')
+      const ws = hips?.parent ? hips.parent.getWorldScale(new Vector3()).z : 1
+      for (const c of moveSrc.clips) {
+        const a = this.moves.clip(c)
+        a.play()
+        a.setEffectiveWeight(0)
+        const tr = c.tracks.find((t) => t.name.endsWith('.position') && t.name.includes('Hips'))
+        let speed = 0
+        if (tr) {
+          const v = tr.values
+          speed = (Math.abs(v[v.length - 1]! - v[2]!) * ws * this.moves.legScale) / c.duration
+        }
+        this.moveActs.set(c.name, { act: a, speed })
+      }
+    }
     if (comboSrc) {
       this.combo = new Retargeter(comboSrc.root, bones, rest, spec, MIXAMO_MAP, MIXAMO_NAMES, this.rt.slotRest)
       for (const c of comboSrc.clips) {
@@ -101,7 +140,6 @@ export class ZombieAnimator {
         a.setEffectiveWeight(0)
         this.comboActs.push(a)
       }
-      for (const b of BONE_NAMES) this.saved[b] = new Quaternion()
     }
     for (const n of [CLIP.idle, CLIP.walk, CLIP.hit, CLIP.death, style.attackClip]) {
       const c = clips.find((x) => x.name === n)
@@ -162,6 +200,42 @@ export class ZombieAnimator {
       for (const b of PULL_LEGS) this.bones[b].quaternion.slerp(this.q.identity(), pull * 0.6)
       this.rt.settleHips(pull)
     }
+    // the zombie pack's walk/run/idle as the base, faded out under attacks, flinches and falls
+    const lw = this.moves ? (st.loco ?? 0) * (1 - this.attackW) * (1 - this.hitW) * (1 - this.deadW) * (1 - this.comboW) : 0
+    this.locoW = lw
+    if (this.moves && lw > 0.01) {
+      const running = a.speed > (st.runAt ?? 3)
+      this.runW += ((running ? 1 : 0) - this.runW) * ease(6, tdt)
+      const walk = this.moveActs.get('walk')
+      const run = this.moveActs.get('run')
+      const idle = this.moveActs.get('idle')
+      if (idle) idle.act.setEffectiveWeight(1 - this.walkW)
+      if (walk) {
+        walk.act.setEffectiveWeight(this.walkW * (1 - this.runW))
+        walk.act.timeScale = walk.speed > 0 ? MathUtils.clamp(a.speed / walk.speed, 0.5, 3) : 1
+      }
+      if (run) {
+        run.act.setEffectiveWeight(this.walkW * this.runW)
+        run.act.timeScale = run.speed > 0 ? MathUtils.clamp(a.speed / run.speed, 0.5, 1.8) : 1
+      }
+      for (const b of BONE_NAMES) this.saved[b].copy(this.bones[b].quaternion)
+      this.savedHips.copy(this.bones.hips.position)
+      this.moves.mixer.update(tdt)
+      this.moves.apply()
+      const keepArms = st.locoArms === false
+      for (const b of BONE_NAMES) {
+        if (keepArms && PULL_ARMS.includes(b)) this.bones[b].quaternion.copy(this.saved[b])
+        else {
+          // (take the new pose before putting the old one back)
+          this.tq.copy(this.bones[b].quaternion)
+          this.bones[b].quaternion.copy(this.saved[b]).slerp(this.tq, lw)
+        }
+      }
+      const hy = this.bones.hips.position.y
+      this.bones.hips.position.copy(this.savedHips)
+      this.bones.hips.position.y = MathUtils.lerp(this.savedHips.y, hy, lw)
+    }
+
     // the combo: the Mixamo swing laid over everything else
     if (this.combo && this.comboW > 0.01) {
       for (const b of BONE_NAMES) this.saved[b].copy(this.bones[b].quaternion)
@@ -175,7 +249,11 @@ export class ZombieAnimator {
       this.combo.mixer.update(0)
       this.combo.apply()
       const w = this.comboW * (1 - this.deadW)
-      for (const b of BONE_NAMES) this.bones[b].quaternion.copy(this.saved[b]).slerp(this.tq.copy(this.bones[b].quaternion), w)
+      for (const b of BONE_NAMES) {
+          // (take the new pose before putting the old one back)
+          this.tq.copy(this.bones[b].quaternion)
+          this.bones[b].quaternion.copy(this.saved[b]).slerp(this.tq, w)
+        }
       // keep the zombie's own footing: only the clip's crouch and rise, no sliding
       const hy = this.bones.hips.position.y
       this.bones.hips.position.copy(this.savedHips)
@@ -183,7 +261,8 @@ export class ZombieAnimator {
     }
 
     // ---- the shamble layer (fades out while lying, attacking or flinching) ----
-    const sh = (1 - this.deadW) * (1 - this.attackW * 0.8) * (1 - this.hitW * 0.6) * (1 - this.comboW * 0.92)
+    // (the pack's walk already shambles: only a touch of ours on top of it)
+    const sh = (1 - this.deadW) * (1 - this.attackW * 0.8) * (1 - this.hitW * 0.6) * (1 - this.comboW * 0.92) * (1 - this.locoW * 0.8)
     if (sh < 0.01) {
       this.root.lean = 0
       this.root.bob = 0
@@ -229,7 +308,7 @@ export class ZombieAnimator {
 
   /** The right hand's model rotation and its weapon socket, from whichever animation leads. */
   handSlot(): { hand: Quaternion; slot: Quaternion } {
-    const r = this.combo && this.comboW > 0.5 ? this.combo : this.rt
+    const r = this.combo && this.comboW > 0.5 ? this.combo : this.moves && this.locoW > 0.5 ? this.moves : this.rt
     return { hand: r.model['hand.R'], slot: r.handSlotR }
   }
 

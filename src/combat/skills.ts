@@ -11,13 +11,24 @@ import { wrapAngle } from '../player/controller'
 export type SkillId = 'iaido' | 'blink' | 'sunder'
 
 export const SKILLS = {
-  iaido: { cooldown: 3.5, distance: 6.5, width: 1.1, dashStart: 0.3, dashEnd: 0.36, cutAt: 0.78 },
-  blink: { cooldown: 5, maxTargets: 6, minStrikes: 5, range: 11, hop: 7, step: 0.17, boomAt: 0.3, finish: 0.62, damage: 2 },
+  iaido: { cooldown: 8, distance: 6.5, width: 1.1, dashStart: 0.3, dashEnd: 0.36, cutAt: 0.78 },
+  blink: { cooldown: 12, maxTargets: 6, minStrikes: 5, range: 11, hop: 7, step: 0.17, boomAt: 0.3, finish: 0.62, damage: 2 },
   sunder: { cooldown: 9, slamAt: 0.47, tilt: 0.22, speed: 26, range: 24, halfAngle: (55 * Math.PI) / 180 },
 } as const
 
 /** Seconds left per skill (HUD reads this). */
 export const skillCooldown: Record<SkillId, number> = { iaido: 0, blink: 0, sunder: 0 }
+
+/**
+ * The ultimate (R) is not on a timer: it charges from fighting. Every blow you land (and a
+ * little from every blow you take) fills the meter; full, Sunder is ready.
+ */
+export const ult = { meter: 0 }
+/** Damage that fills the meter from empty. */
+export const ULT_FILL = 40
+export function addUlt(damage: number) {
+  ult.meter = Math.min(1, ult.meter + damage / ULT_FILL)
+}
 
 export function tickCooldowns(dt: number) {
   for (const k of Object.keys(skillCooldown) as SkillId[]) skillCooldown[k] = Math.max(0, skillCooldown[k] - dt)

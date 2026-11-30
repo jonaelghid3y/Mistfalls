@@ -26,6 +26,12 @@ export const playerState = {
    * half hearts) and an optional stun in seconds.
    */
   hitBy: null as null | { dirX: number; dirZ: number; force: number; damage?: number; stun?: number },
+  /** Held in an enemy's fist (the brute's grab): the capsule centre is pinned here. */
+  held: null as null | { x: number; y: number; z: number },
+  /** Seconds since the hero fell, or -1 while alive (death animation, game-over screen). */
+  dead: -1,
+  /** Set by the game-over screen's Play again; Player consumes it. */
+  revive: false,
   /** Health in half hearts. */
   health: 12,
   healthMax: 12,

@@ -26,7 +26,7 @@ import { combatState } from './combatState'
 import { assistFacing, findTargetsInArc } from '../combat/combat'
 import type { Hittable } from '../combat/hittables'
 import { events } from '../core/events'
-import { blinkChain, segmentTargets, SKILLS, skillCooldown, tickCooldowns } from '../combat/skills'
+import { addUlt, blinkChain, segmentTargets, SKILLS, skillCooldown, tickCooldowns, ult } from '../combat/skills'
 import { darken, flash, impactFrame, lightning, slowMo } from '../vfx/screenFx'
 import { weaponTips } from './weaponState'
 import { sfx } from '../audio/sfx'
@@ -98,7 +98,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       grounded: true,
       floorSeen: false,
       airTime: 0,
-      mode: 'move' as 'move' | 'dodge' | 'attack' | 'charge' | 'blink' | 'stunned',
+      mode: 'move' as 'move' | 'dodge' | 'attack' | 'charge' | 'blink' | 'stunned' | 'dead',
       attack: null as AttackClip | null,
       attackT: 0,
       attackPower: 1,
@@ -229,7 +229,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
   /** Land one hit on a target: damage, knockback, hit-stop, particles, sound. */
   const hitTarget = (
     h: Hittable,
-    o: { damage: number; knockback: number; lift: number; heavy: boolean; hitStopMs: number; cut?: boolean },
+    o: { damage: number; knockback: number; lift: number; heavy: boolean; hitStopMs: number; cut?: boolean; blunt?: boolean },
     fromX: number,
     fromZ: number,
   ) => {
@@ -240,6 +240,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     dx /= l
     dz /= l
     h.onHit({ attacker: PLAYER_ID, dirX: dx, dirZ: dz, ...o })
+    if (h.id.startsWith('enemy')) addUlt(o.damage)
     gameLoop.localFreeze(h.id, o.hitStopMs)
     events.emit('hit', {
       attacker: PLAYER_ID,
@@ -251,7 +252,8 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       point: { x: tmp.tp.x - dx * h.radius * 0.6, y: tmp.tp.y, z: tmp.tp.z - dz * h.radius * 0.6 },
       normal: { x: -dx, y: 0, z: -dz },
     })
-    sfx.hit(h.material, o.heavy)
+    if (o.blunt) sfx.thud(o.heavy)
+    else sfx.hit(h.material, o.heavy)
   }
 
   /** Q: pick a chain of targets and start blinking between them. */
@@ -333,6 +335,26 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       }
     } else s.regen = 0
 
+    // ---- dead: lying there until Play again ----
+    if (s.mode === 'dead') {
+      playerState.dead += dt
+      const k = approachFactor(dt, 0.2)
+      s.vel.x -= s.vel.x * k
+      s.vel.z -= s.vel.z * k
+      if (playerState.revive) {
+        // back to the jetty, whole again
+        playerState.revive = false
+        playerState.dead = -1
+        playerState.health = playerState.healthMax
+        playerState.hurtT = 99
+        s.mode = 'move'
+        s.pos.copy(s.spawn)
+        s.prev.copy(s.spawn)
+        s.vel.set(0, 0, 0)
+        s.vy = 0
+      }
+    }
+
     // ---- stunned: reeling, can't act; the horde closes in ----
     if (s.mode === 'stunned') {
       playerState.stun = Math.max(0, playerState.stun - dt)
@@ -383,7 +405,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         // standing: a launching push kick; on the run: a leaping side kick
         const running = moving && Math.hypot(s.vel.x, s.vel.z) > t.runSpeed * 0.6
         startAttack(running ? 'flyKick' : 'kick', wishX, wishZ, moving)
-        if (running) sfx.swing(true)
+        if (running) sfx.air(true)
       } else if (input.peek('skillE') && skillCooldown.iaido === 0) {
         input.consume('skillE')
         startAttack('iaido', wishX, wishZ, moving)
@@ -397,11 +419,11 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         input.consume('skillQ')
         if (moving) s.facing = facingFromDir(wishX, wishZ)
         startBlink()
-      } else if (input.peek('skillR') && skillCooldown.sunder === 0) {
+      } else if (input.peek('skillR') && ult.meter >= 1) {
         input.consume('skillR')
         startAttack('sunder', wishX, wishZ, moving)
         s.skillStep = 0
-        skillCooldown.sunder = SKILLS.sunder.cooldown
+        ult.meter = 0
         // the ultimate wakes: a snap frame, the world goes dark and slow, light gathers
         impactFrame(0.06)
         darken(0.85, 1.5)
@@ -632,7 +654,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         if (s.skillStep === 0 && u >= 0.2) {
           s.skillStep = 2
           slowMo(0.3, 0.5) // the coil: time crawls while the blade drops back
-          sfx.charged()
+          sfx.ultCharge()
         }
         if (s.skillStep < 3) {
           // charging: energy rings rush in, the blade burns, the camera pushes in, the ground shakes
@@ -665,7 +687,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
           for (const h of tmp.targets) hitTarget(h, { ...clip, cut: true }, s.pos.x, s.pos.z)
           gameLoop.localFreeze(PLAYER_ID, clip.hitStopMs)
           addTrauma(clip.trauma)
-          sfx.hit('stone', true)
+          sfx.ultRelease()
         }
         if (u >= 1 || (u >= clip.canCancel && moving)) {
           s.mode = 'move'
@@ -728,7 +750,8 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         }
         if (!s.swung && u >= clip.hitStart - 0.08) {
           s.swung = true
-          sfx.swing(clip.heavy)
+          if (clip.id === 'kick' || clip.id === 'flyKick') sfx.air(clip.id === 'flyKick')
+          else sfx.swing(clip.heavy)
         }
         // active window: test the arc, each target once per swing
         if (u >= clip.hitStart && u <= clip.hitEnd) {
@@ -764,6 +787,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
                 lift: clip.lift,
                 heavy: clip.heavy,
                 hitStopMs: clip.hitStopMs * (clip.heavy ? p : 1),
+                blunt: clip.id === 'kick' || clip.id === 'flyKick',
               },
               s.pos.x,
               s.pos.z,
@@ -779,7 +803,6 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
               flash(0.45 * clip.impact, 0.15)
               if (clip.id === 'kick' || clip.id === 'flyKick') {
                 events.emit('shockRing', { position: { x: tmp.tp.x, y: s.pos.y - 0.2, z: tmp.tp.z }, radius: 1.1, life: 0.22 })
-                sfx.hit('stone', true)
               }
             }
           }
@@ -839,6 +862,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         s.vel.z += hb.dirZ * hb.force
         addTrauma(0.3)
         playerState.health = Math.max(0, playerState.health - (hb.damage ?? 1))
+        addUlt((hb.damage ?? 1) * 0.3)
         playerState.hurtT = 0
         if (hb.stun && hb.stun > 0) {
           // knocked senseless: drop whatever we were doing
@@ -849,17 +873,19 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
           playerState.stunMax = playerState.stun
         }
         if (playerState.health === 0) {
-          // down: back to the start with full health
+          // down: the hero falls, time slows, then the game-over screen offers another go
           playerState.deaths++
-          playerState.health = playerState.healthMax
+          playerState.dead = 0
           playerState.stun = 0
-          s.mode = 'move'
+          playerState.held = null
+          s.mode = 'dead'
           s.attack = null
-          s.pos.copy(s.spawn)
-          s.prev.copy(s.spawn)
-          s.vel.set(0, 0, 0)
-          s.vy = 0
-          flash(0.6, 0.4)
+          s.charge = 0
+          slowMo(0.3, 1.4)
+          darken(0.7, 2.5)
+          flash(0.35, 0.3)
+          addTrauma(0.6)
+          sfx.death()
         }
       }
     }
@@ -913,6 +939,19 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       s.vy = 0
     }
 
+    // in the brute's fist: pinned where it holds us, helpless
+    const held = playerState.held
+    if (held && s.mode !== 'dead') {
+      s.pos.set(held.x, held.y, held.z)
+      s.vel.set(0, 0, 0)
+      s.vy = 0
+      s.mode = 'stunned'
+      s.attack = null
+      s.charge = 0
+      playerState.stun = Math.max(playerState.stun, 0.3)
+      playerState.stunMax = Math.max(playerState.stunMax, playerState.stun)
+    }
+
     rb.setTranslation(s.pos, true)
     world.propagateModifiedBodyPositionsToColliders()
 
@@ -938,7 +977,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     playerState.grounded = s.grounded
     playerState.sprinting = s.sprinting
     playerState.dodging = s.mode === 'dodge'
-    playerState.invulnerable = (s.mode === 'dodge' && s.dodgeT < def.movement.dodge.iFrames) || s.mode === 'blink' || s.ghost
+    playerState.invulnerable = (s.mode === 'dodge' && s.dodgeT < def.movement.dodge.iFrames) || s.mode === 'blink' || s.ghost || s.mode === 'dead'
     playerState.stamina = s.stamina.value
     playerState.staminaMax = def.movement.stamina.max
 
@@ -962,6 +1001,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       an.attackT = clip.duration * Math.min(0.92, clip.hitStart - 0.06 + (s.blinkT / SKILLS.blink.step) * 0.55)
     }
     an.charge = s.mode === 'charge' ? Math.max(0.02, s.charge) : 0
+    an.dead = playerState.dead
     an.frozen = gameLoop.isFrozen(PLAYER_ID)
     combatState.attack = an.attack
     combatState.attackU = s.attack ? s.attackT / s.attack.duration : 0

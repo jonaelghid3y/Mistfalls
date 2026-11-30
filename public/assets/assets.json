@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generatedAt": "2026-11-30T21:13:55.551Z",
-  "totalBytes": 25912872,
+  "totalBytes": 26066940,
   "assets": [
     {
       "url": "/assets/anims/kaykit_humanoid.glb",
@@ -11,6 +11,11 @@
     {
       "url": "/assets/anims/knight_combo.glb",
       "bytes": 190012,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/anims/zombie_moves.glb",
+      "bytes": 128660,
       "kind": "model"
     },
     {

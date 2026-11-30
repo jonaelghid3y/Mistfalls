@@ -24,6 +24,8 @@ import { ANIM_URL } from '../player/characterDef'
 import { pub } from '../core/paths'
 
 const COMBO_URL = pub('/assets/anims/knight_combo.glb')
+/** The zombie pack's walk, run and idle (Mixamo), the base for every zombie's movement. */
+const MOVES_URL = pub('/assets/anims/zombie_moves.glb')
 import { playerState } from '../player/playerState'
 import { wrapAngle } from '../player/controller'
 import { burst, eruptDirt } from '../vfx/particles'
@@ -34,11 +36,16 @@ import { partGeometry, prepareZombieGeometry } from './zombieMesh'
 import type { ZombieDef } from './zombieDefs'
 import { terrainHeight } from '../world/level'
 import { zombieSfx } from '../audio/sfx'
+import { bossState } from '../state/boss'
 
 let counter = 0
 
 type Part = 'head' | 'armL' | 'armR'
 /** Dev aid: `?zrest` leaves the zombies in their rest pose (rig checks). */
+/** Dev pose lab: `window.__zanim = { knight: { combo: { step: 1, u: 0.5 } } }` holds that pose. */
+function devPose(kind: string): Partial<ZombieAnimIn> | null {
+  return (window as unknown as { __zanim?: Record<string, Partial<ZombieAnimIn>> }).__zanim?.[kind] ?? null
+}
 const ZOMBIE_REST = new URLSearchParams(window.location.search).has('zrest')
 
 /** Source weapon socket -> a blade running along -Y from the grip (see CharacterModel). */
@@ -137,6 +144,7 @@ export function Zombie({
   const gltf = useModel(def.url)
   const animGltf = useModel(ANIM_URL)
   const comboGltf = useModel(COMBO_URL)
+  const movesGltf = useModel(MOVES_URL)
   const body = useRef<RapierRigidBody>(null)
   const visual = useRef<Group>(null)
   const tilt = useRef<Group>(null)
@@ -167,6 +175,7 @@ export function Zombie({
       def.rig,
       def.style,
       comboClips.length ? { root: skeletonClone(comboGltf.scene), clips: comboClips } : undefined,
+      { root: skeletonClone(movesGltf.scene), clips: movesGltf.animations },
     )
     if (prop) {
       // the sword lay on the ground in the scene: lay its blade along -Y from the grip (the
@@ -224,7 +233,7 @@ export function Zombie({
     const parts = {} as Record<Part, ReturnType<typeof partGeometry>>
     for (const p of Object.keys(PART_BONES) as Part[]) parts[p] = partGeometry(rigged.mesh.geometry, PART_BONES[p])
     return { rigged, animator, mat, parts, swordHolder, eyes }
-  }, [gltf, animGltf, comboGltf, def])
+  }, [gltf, animGltf, comboGltf, movesGltf, def])
 
   const st = useMemo(
     () => ({
@@ -250,6 +259,9 @@ export function Zombie({
       // -2 buried and waiting, 0.. climbing out, -1 up
       riseT: -2,
       throwT: -1,
+      grabT: -1,
+      grabCd: 3,
+      holding: false,
       screamT: -1,
       chargeT: -1,
       chargeCd: 3 + Math.random() * 3,
@@ -330,7 +342,7 @@ export function Zombie({
           st.air = true
           st.airT = 0
           st.attackT = -1
-        } else if (st.downT < 0 && h.damage >= (def.poise ?? 0) + (def.combo && st.attackT >= 0 && st.comboStep > 0 ? 3 : 0)) {
+        } else if (st.downT < 0 && h.damage >= (def.poise ?? 0) + (def.combo && st.attackT >= 0 && st.comboStep > 0 ? 3 : 0) + (st.grabT >= 0 ? 99 : 0)) {
           st.hitT = 0
           st.attackT = -1
           st.cooldown = Math.max(st.cooldown, 0.5)
@@ -374,6 +386,11 @@ export function Zombie({
     st.throwT = -1
     st.screamT = -1
     st.chargeT = -1
+    st.grabT = -1
+    if (st.holding) {
+      st.holding = false
+      playerState.held = null
+    }
     for (const p of st.off) built.rigged.bones[PART_ROOT[p]].scale.setScalar(1)
     st.off.clear()
     st.pos.set(...spawn)
@@ -389,6 +406,13 @@ export function Zombie({
     if (!rb) return
     const t = rb.translation()
     st.pos.set(t.x, t.y, t.z)
+    if (import.meta.env.DEV && devPose(def.kind) && st.riseT === -1) {
+      // dev pose lab: stand still where it is, the pose comes from window.__zanim
+      rb.setLinvel({ x: 0, y: 0, z: 0 }, true)
+      ;(window as unknown as { __zpos?: Record<string, number[]> }).__zpos ??= {}
+      ;(window as unknown as { __zpos: Record<string, number[]> }).__zpos[def.kind] = [t.x, t.y, t.z, st.facing]
+      return
+    }
     if (gameLoop.isFrozen(st.id)) {
       rb.setLinvel({ x: 0, y: 0, z: 0 }, true)
       return
@@ -406,6 +430,19 @@ export function Zombie({
     const dz = playerState.feet.z - t.z
     const dist = Math.hypot(dx, dz)
     const toPlayer = Math.atan2(dx, dz)
+    // a grab that was broken off (death, a fall) lets go
+    if (st.holding && (st.grabT < 0 || st.hp <= 0)) {
+      st.holding = false
+      playerState.held = null
+    }
+    if (def.boss) {
+      // the mini-boss's bar: up while it's out of the ground, alive and near
+      bossState.active = st.riseT === -1 && st.hp > 0 && st.deadT < 0 && dist < 26
+      bossState.name = def.boss
+      bossState.hp = Math.max(0, st.hp)
+      bossState.max = def.hp
+      bossState.rage = !!def.enrage && st.hp < def.hp * def.enrage
+    }
 
     if (st.riseT === -2) {
       // buried: no body until it digs out
@@ -532,6 +569,63 @@ export function Zombie({
           st.comboStep = 0
         }
       }
+    } else if (st.grabT >= 0) {
+      // the grab: lunge, close a fist round the hero, hoist them overhead, slam them down
+      const G = def.grab!
+      const u0 = st.grabT
+      st.grabT += dt / G.time
+      const fx = Math.sin(st.facing)
+      const fz = Math.cos(st.facing)
+      if (st.grabT < 0.22) {
+        st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * 8)
+        if (dist > 1.0) {
+          vx = fx * 3.5
+          vz = fz * 3.5
+        }
+      }
+      if (u0 < 0.22 && st.grabT >= 0.22) {
+        if (dist < G.reach + 0.3 && !playerState.invulnerable && !playerState.dodging && !playerState.held) {
+          st.holding = true
+          zombieSfx.scream(def.kind, t.x, t.z, 0.8)
+          addTrauma(0.3)
+          gameLoop.hitStop([st.id, 'player'], 60)
+        } else {
+          // closed on air
+          st.grabT = -1
+          st.grabCd = G.cooldown * 0.5
+          st.cooldown = Math.max(st.cooldown, 0.8)
+        }
+      }
+      if (st.holding && st.grabT >= 0.22) {
+        // held up in front of its face, then hurled down into the street ahead
+        const ground = terrainHeight(t.x + fx * 1.2, t.z + fz * 1.2) + 0.55
+        const top = t.y + def.height * 0.75
+        const up = MathUtils.smoothstep(st.grabT, 0.22, 0.62)
+        const down = MathUtils.smoothstep(st.grabT, 0.7, 0.8)
+        const reach = 0.85 + 0.35 * down
+        const y = MathUtils.lerp(MathUtils.lerp(playerState.feet.y + 0.55, top, up), ground, down)
+        const shake = st.grabT < 0.7 ? Math.sin(gameLoop.simTime * 40) * 0.04 : 0
+        playerState.held = { x: t.x + fx * reach + shake, y, z: t.z + fz * reach }
+        if (u0 < 0.8 && st.grabT >= 0.8) {
+          st.holding = false
+          playerState.held = null
+          tmp.v.set(t.x + fx * 1.2, ground - 0.55, t.z + fz * 1.2)
+          playerState.hitBy = { dirX: fx, dirZ: fz, force: 4, damage: G.damage, stun: G.stun }
+          events.emit('shockRing', { position: { x: tmp.v.x, y: tmp.v.y + 0.05, z: tmp.v.z }, radius: 2.4, life: 0.4 })
+          events.emit('crater', { position: { x: tmp.v.x, y: tmp.v.y, z: tmp.v.z }, radius: 1.1 })
+          for (let i = 0; i < 4; i++) burst('stone', tmp.v, Math.random() - 0.5, Math.random() - 0.5, true, tmp.v.y)
+          zombieSfx.slam(tmp.v.x, tmp.v.z)
+          addTrauma(0.85)
+          impactFrame(0.08)
+          flash(0.4, 0.2)
+          gameLoop.hitStop([st.id, 'player'], 140)
+        }
+      }
+      if (st.grabT >= 1) {
+        st.grabT = -1
+        st.grabCd = G.cooldown * (0.8 + Math.random() * 0.4)
+        st.cooldown = Math.max(st.cooldown, 1.0)
+      }
     } else if (st.screamT >= 0) {
       // the scream: stops dead, eyes flare, a shriek you can see; then it comes for you
       const C = def.charge!
@@ -624,9 +718,20 @@ export function Zombie({
       st.cooldown = Math.max(0, st.cooldown - dt * rage)
       st.rockCd = Math.max(0, st.rockCd - dt)
       st.chargeCd = Math.max(0, st.chargeCd - dt)
+      st.grabCd = Math.max(0, st.grabCd - dt)
       const R = def.rock
       const C = def.charge
-      if (C && st.chargeCd === 0 && dist > C.min && dist < C.max && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.7 && playerState.stun === 0) {
+      const G = def.grab
+      let grab = false
+      if (G && st.grabCd === 0 && dist < G.reach && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.7 && playerState.stun === 0) {
+        // when it's in reach it decides once: grab you, or just swing
+        grab = Math.random() < G.chance
+        if (!grab) st.grabCd = 2.5
+      }
+      if (grab) {
+        st.grabT = 0
+        zombieSfx.attack(def.kind, t.x, t.z)
+      } else if (C && st.chargeCd === 0 && dist > C.min && dist < C.max && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.7 && playerState.stun === 0) {
         st.screamT = 0
         zombieSfx.scream(def.kind, t.x, t.z)
       } else if (R && st.rockCd === 0 && !st.rock.live && dist > R.min && dist < R.max && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.5 && !st.off.has('armR')) {
@@ -677,12 +782,18 @@ export function Zombie({
     anim.frozen = frozen
     anim.speed = st.speed
     const comboOn = !!def.combo && st.attackT >= 0 && st.throwT < 0
-    anim.attack = st.throwT >= 0 ? st.throwT : comboOn ? -1 : st.attackT
+    // the grab plays the overhead chop slowly: arms up while it holds you, the chop is the slam
+    const gu = st.grabT
+    const grabU = gu < 0 ? -1 : gu < 0.22 ? (gu / 0.22) * 0.2 : gu < 0.7 ? 0.2 + ((gu - 0.22) / 0.48) * 0.22 : gu < 0.8 ? 0.42 + ((gu - 0.7) / 0.1) * 0.14 : 0.56 + ((gu - 0.8) / 0.2) * 0.44
+    anim.attack = st.throwT >= 0 ? st.throwT : grabU >= 0 ? grabU : comboOn ? -1 : st.attackT
     anim.combo = comboOn ? { step: st.comboStep, u: st.attackT } : undefined
     anim.roar = st.screamT
     anim.hit = st.hitT
     anim.dead = st.deadT
     anim.down = st.air ? 0.2 + Math.min(0.5, st.airT) : st.downT < 0 ? -1 : st.downT < 1.2 ? Math.min(1, 0.7 + st.downT) : 1 + (st.downT - 1.2)
+    const dp = import.meta.env.DEV ? devPose(def.kind) : null
+    if (dp && st.riseT === -1) ((window as unknown as { __zbuilt?: Record<string, unknown> }).__zbuilt ??= {})[def.kind] = built
+    if (dp) Object.assign(anim, { speed: 0, attack: -1, hit: -1, dead: -1, down: -1, roar: -1, combo: undefined, frozen: false }, dp)
     // buried ones cost nothing: no pose, no skinned draw
     if (!ZOMBIE_REST && st.riseT !== -2) built.animator.update(dt, anim)
     if (built.swordHolder) {

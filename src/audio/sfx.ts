@@ -190,6 +190,72 @@ export const sfx = {
       noise(c, t, 0.12, 1400, 350, 1.4, 0.4, 'bandpass', o, 0.002)
     }
   },
+  /** A boot into a body: a deep punchy thump with a slap on top, no blade in it. */
+  thud(heavy = false) {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    const o = bus(c)
+    const k = heavy ? 1.2 : 1
+    tone(c, t, 0.18 * k, 150, 45, 0.9, 'sine', o)
+    tone(c, t, 0.06, 320, 120, 0.35, 'triangle', o)
+    noise(c, t, 0.05, 2600, 900, 0.9, 0.5, 'bandpass', o, 0.001)
+    noise(c, t, 0.16 * k, 700, 120, 0.7, 0.55, 'lowpass', o, 0.002)
+  },
+  /** A leg or fist cutting the air: a short soft whoosh, nothing metallic. */
+  air(big = false) {
+    const c = ac()
+    if (!c) return
+    noise(c, c.currentTime, big ? 0.24 : 0.16, 400, 1400, 1.1, big ? 0.35 : 0.25, 'bandpass', master!, 0.04)
+  },
+  /** The ultimate coiling: a rumble and a rising, singing charge under the slow motion. */
+  ultCharge() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    const o = bus(c)
+    noise(c, t, 1.0, 80, 260, 0.7, 0.45, 'lowpass', o, 0.3)
+    tone(c, t, 1.0, 55, 90, 0.35, 'sawtooth', o)
+    tone(c, t + 0.1, 0.9, 400, 1600, 0.06, 'triangle', o)
+    noise(c, t + 0.2, 0.8, 1500, 6000, 4, 0.12, 'bandpass', o, 0.5)
+  },
+  /** The ultimate landing: Jonael's big swing and heavy hit pitched way down, a deep boom,
+   * a thunder crack and a long rumble rolling away through the reverb. */
+  ultRelease() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    const o = bus(c)
+    const x = listener.x
+    const z = listener.z
+    sample(c, 'swing_big', x, z, { gain: 1, rate: 0.75, vary: 0.03 })
+    sample(c, 'hit_heavy', x, z, { gain: 1, rate: 0.55, vary: 0.03 })
+    sample(c, 'hit_metal', x, z, { gain: 0.35, rate: 0.6, vary: 0.03 })
+    tone(c, t, 1.1, 90, 24, 1, 'sine', o)
+    tone(c, t, 0.4, 180, 40, 0.5, 'triangle', o)
+    noise(c, t, 0.3, 5000, 900, 0.5, 0.6, 'highpass', o, 0.002)
+    noise(c, t + 0.04, 2.4, 900, 40, 0.4, 0.75, 'lowpass', o, 0.01)
+    const send = c.createGain()
+    send.gain.value = 0.9
+    send.connect(reverb(c))
+    noise(c, t + 0.05, 1.6, 600, 80, 0.5, 0.5, 'lowpass', send, 0.02)
+  },
+  /** The hero falls: a heavy body blow, a low swell and a dull toll fading into the mist. */
+  death() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    const o = bus(c)
+    sample(c, 'hit_heavy', listener.x, listener.z, { gain: 0.9, rate: 0.7, vary: 0.02 })
+    tone(c, t, 0.6, 120, 35, 0.7, 'sine', o)
+    const send = c.createGain()
+    send.gain.value = 0.8
+    send.connect(reverb(c))
+    // a bell somewhere far off: two detuned partials, slow to die
+    tone(c, t + 0.35, 3.2, 196, 194, 0.12, 'sine', send)
+    tone(c, t + 0.35, 2.6, 466, 462, 0.05, 'sine', send)
+    noise(c, t + 0.1, 2.5, 300, 60, 0.5, 0.25, 'lowpass', send, 0.6)
+  },
   roll() {
     const c = HERO_SOUNDS ? ac() : null
     if (!c) return

@@ -408,7 +408,7 @@ export const ATTACKS: Record<AttackId, AttackClip> = {
     hitStart: 0.46,
     hitEnd: 0.5,
     canCancel: 0.82,
-    damage: 8,
+    damage: 12,
     knockback: 12,
     lift: 0.6,
     range: 3,

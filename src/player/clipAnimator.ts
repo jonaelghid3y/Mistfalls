@@ -40,6 +40,7 @@ const CLIPS = {
   air: 'Jump_Idle',
   land: 'Jump_Land',
   tuck: 'Jump_Land',
+  death: 'Death_A',
 }
 /** Metres travelled per run cycle at our scale: drives clip speed so feet don't slide. */
 // long, driving strides: an athlete, not a toddler
@@ -106,6 +107,7 @@ export class ClipAnimator {
   private sprintW = 0
   private airW = 0
   private dodgeW = 0
+  private deadW = 0
   private chargeW = 0
   private landT = 1
   private bodyLean = 0
@@ -139,7 +141,7 @@ export class ClipAnimator {
       this.actions.set(n, a)
     }
     // manual-time actions
-    for (const n of [CLIPS.land]) {
+    for (const n of [CLIPS.land, CLIPS.death]) {
       const a = this.actions.get(n)
       if (a) a.timeScale = 0
     }
@@ -210,6 +212,15 @@ export class ClipAnimator {
     this.attackW += ((a.attack ? 1 : 0) - this.attackW) * ease(a.attack ? 40 : 12, tdt)
     // the legs keep running under an attack started at a sprint
     if (this.attackW > 0.01) over(CLIPS.idle, this.attackW * (moving ? 0.35 : 0.8))
+
+    // ---- the hero falls: the death clip over everything ----
+    const dying = (a.dead ?? -1) >= 0
+    this.deadW += ((dying ? 1 : 0) - this.deadW) * ease(dying ? 16 : 10, tdt)
+    const death = this.act(CLIPS.death)
+    if (death && this.deadW > 0.01) {
+      death.time = death.getClip().duration * MathUtils.clamp((a.dead ?? 0) / 1.3, 0, 0.999)
+      over(CLIPS.death, this.deadW)
+    }
 
     for (const [name, act] of this.actions) act.setEffectiveWeight(w.get(name) ?? 0)
     this.rt.mixer.update(tdt)

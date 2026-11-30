@@ -424,3 +424,172 @@ canvas {
   text-shadow: 0 0 8px rgba(160, 120, 255, 0.8), 0 1px 2px #000;
   max-width: 200px;
 }
+
+/* the ultimate's charge: a long thin bar of pink light above the runes, filled by fighting */
+.ultbar {
+  --fill: 0;
+  position: fixed;
+  bottom: 122px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(300px, 70vw);
+  pointer-events: none;
+  z-index: 5;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+.ultbar__label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255, 200, 230, 0.7);
+  margin-bottom: 4px;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+}
+.ultbar__ready {
+  opacity: 0;
+  color: #ffd6ee;
+  transition: opacity 0.2s;
+}
+.ultbar__track {
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(20, 8, 24, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(255, 150, 210, 0.3);
+  overflow: hidden;
+}
+.ultbar__fill {
+  height: 100%;
+  width: calc(var(--fill) * 100%);
+  background: linear-gradient(90deg, #7a2a8f, #ff7ac8 70%, #ffe0f2);
+  box-shadow: 0 0 10px rgba(255, 120, 200, 0.8);
+  transition: width 0.15s ease-out;
+}
+.ultbar--full .ultbar__ready {
+  opacity: 1;
+}
+.ultbar--full .ultbar__track {
+  animation: ultpulse 0.9s ease-in-out infinite;
+}
+@keyframes ultpulse {
+  0%, 100% { box-shadow: inset 0 0 0 1px rgba(255, 150, 210, 0.5), 0 0 8px rgba(255, 120, 200, 0.4); }
+  50% { box-shadow: inset 0 0 0 1px rgba(255, 220, 240, 0.9), 0 0 22px rgba(255, 120, 200, 0.95); }
+}
+
+/* the mini-boss: its name and a long blood-red bar, top centre */
+.bossbar {
+  position: fixed;
+  top: 22px;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  width: min(460px, 44vw);
+  opacity: 0;
+  transition: opacity 0.4s, transform 0.4s;
+  pointer-events: none;
+  z-index: 5;
+  font-family: Georgia, 'Times New Roman', serif;
+  text-align: center;
+}
+.bossbar--on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.bossbar__name {
+  font-size: 15px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #f0dce8;
+  text-shadow: 0 0 8px rgba(0, 0, 0, 0.95), 0 0 14px rgba(196, 92, 255, 0.5);
+  margin-bottom: 6px;
+}
+.bossbar__track {
+  position: relative;
+  height: 10px;
+  border-radius: 2px;
+  background: rgba(14, 6, 12, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 2px 10px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.bossbar__trail,
+.bossbar__fill {
+  position: absolute;
+  inset: 1px;
+  transform-origin: left center;
+}
+.bossbar__trail {
+  background: rgba(255, 230, 220, 0.75);
+}
+.bossbar__fill {
+  background: linear-gradient(180deg, #d8323e, #8a0f22);
+  box-shadow: 0 0 8px rgba(255, 40, 60, 0.6);
+}
+.bossbar--rage .bossbar__fill {
+  animation: bossrage 0.6s ease-in-out infinite;
+}
+@keyframes bossrage {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.5) saturate(1.3); }
+}
+
+/* ---- the hero fell ---- */
+.gameover__shade {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 50%, rgba(70, 0, 12, 0.25) 0%, rgba(20, 0, 6, 0.85) 80%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 14;
+}
+.gameover {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 16;
+  animation: gameover-in 0.8s ease-out both;
+}
+.gameover__card {
+  text-align: center;
+  user-select: none;
+  padding: 0 16px;
+}
+.gameover__title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: clamp(52px, 10vw, 120px);
+  letter-spacing: 0.1em;
+  color: #f2d6dc;
+  text-shadow: 0 0 28px rgba(220, 30, 60, 0.75), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+.gameover__sub {
+  margin: 6px 0 34px;
+  font-size: 17px;
+  color: rgba(235, 205, 215, 0.75);
+  font-style: italic;
+}
+.gameover__btn {
+  font: 600 18px/1 var(--font-body);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fff0f4;
+  background: rgba(120, 14, 34, 0.55);
+  border: 1px solid rgba(255, 140, 160, 0.6);
+  border-radius: 999px;
+  padding: 14px 38px;
+  cursor: pointer;
+  box-shadow: 0 0 24px rgba(220, 30, 60, 0.35);
+  transition: background 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.gameover__btn:hover,
+.gameover__btn:focus-visible {
+  background: rgba(170, 24, 50, 0.75);
+  box-shadow: 0 0 36px rgba(255, 60, 90, 0.6);
+  transform: scale(1.04);
+  outline: none;
+}
+@keyframes gameover-in {
+  from { opacity: 0; transform: scale(1.06); }
+  to { opacity: 1; transform: none; }
+}

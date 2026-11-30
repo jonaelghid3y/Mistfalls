@@ -55,6 +55,13 @@ export interface ZombieDef {
    * tilt rolls the red crescent (0 flat, ~1.5 a vertical chop); slam makes the blow a shockwave.
    */
   combo?: Array<{ clip: string; time: number; hitAt: number; reach: number; lunge: number; damage: number; force: number; tilt?: number; arc?: number; slam?: number }>
+  /** Mini-boss: its name over a health bar at the top of the screen while you fight it. */
+  boss?: string
+  /**
+   * Grabs the player, hoists them overhead and slams them into the street (brute). chance
+   * of picking this over a plain blow when in reach.
+   */
+  grab?: { reach: number; chance: number; cooldown: number; damage: number; stun: number; time: number }
   /** Hurls a rock at a player who keeps their distance (brute). */
   rock?: { min: number; max: number; cooldown: number; speed: number; force: number; size: number; damage: number; stun: number }
 }
@@ -77,7 +84,7 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     reach: 0.95,
     attackTime: 1.1,
     attackHitAt: 0.5,
-    style: { walkRate: 0.7, stride: 0.9, reachL: 1.25, reachR: 1.1, hunch: 0.2, sway: 0.16, limp: 1, attackClip: '1H_Melee_Attack_Slice_Diagonal' },
+    style: { walkRate: 0.7, stride: 0.9, reachL: 1.25, reachR: 1.1, hunch: 0.2, sway: 0.16, limp: 1, attackClip: '1H_Melee_Attack_Slice_Diagonal', loco: 1, runAt: 3 },
   },
   knight: {
     kind: 'knight',
@@ -114,7 +121,7 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
       { clip: 'k2', time: 1.6, hitAt: 0.55, reach: 2.2, lunge: 1.8, damage: 3, force: 10, tilt: 0.1, arc: 340 },
       { clip: 'k3', time: 1.85, hitAt: 0.6, reach: 2.0, lunge: 3.2, damage: 4, force: 14, slam: 2.6 },
     ],
-    style: { walkRate: 0.6, stride: 0.8, reachL: 1.15, reachR: 0, hunch: 0.15, sway: 0.12, limp: -1, attackClip: '2H_Melee_Attack_Slice' },
+    style: { walkRate: 0.6, stride: 0.8, reachL: 1.15, reachR: 0, hunch: 0.15, sway: 0.12, limp: -1, attackClip: '2H_Melee_Attack_Slice', loco: 1, runAt: 2.4 },
   },
   brute: {
     kind: 'brute',
@@ -123,8 +130,12 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     prep: {},
     height: 1.85,
     radius: 0.6,
-    hp: 150,
-    speed: 1.75,
+    hp: 340,
+    speed: 2.3,
+    boss: 'The Gravewarden',
+    // hunts you down: a bellow, then a thundering sprint along a line you can sidestep
+    charge: { min: 4, max: 16, cooldown: 6, scream: 0.9, speed: 9, time: 1.5, force: 15, damage: 3, stun: 1.2 },
+    grab: { reach: 2.1, chance: 0.4, cooldown: 7, damage: 4, stun: 1.3, time: 2.1 },
     // mini-boss: barely budges
     knockScale: 0.05,
     force: 15,
@@ -139,6 +150,6 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     damage: 3,
     rock: { min: 4, max: 15, cooldown: 3.5, speed: 14, force: 11, size: 0.36, damage: 2, stun: 1.4 },
     // long ogre arms hang from its own pose; the human clips only nudge them
-    style: { walkRate: 0.5, stride: 1.0, reachL: 0, reachR: 0, hunch: 0.1, sway: 0.2, limp: 1, attackClip: '2H_Melee_Attack_Chop', restPull: 0.75, loll: 0.35 },
+    style: { walkRate: 0.5, stride: 1.0, reachL: 0, reachR: 0, hunch: 0.25, sway: 0.06, limp: 1, attackClip: '2H_Melee_Attack_Chop', restPull: 0.75, loll: 0.35, loco: 1, locoArms: false, runAt: 2.6 },
   },
 }

@@ -51,7 +51,8 @@ export function Hud() {
         diedT = 0
       }
       diedT += dt
-      if (died.current) died.current.style.opacity = diedT < 2.2 ? String(Math.min(1, (2.2 - diedT) * 2)) : '0'
+      // (the game-over screen tells you now)
+      if (died.current) died.current.style.opacity = '0'
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)

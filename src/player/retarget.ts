@@ -105,7 +105,8 @@ export class Retargeter {
   private readonly order: BoneName[]
   private readonly parent = {} as Record<BoneName, BoneName | null>
   private readonly srcHipsRest = new Vector3()
-  private readonly legScale: number
+  /** Our leg length over the source's (scales the clip's body travel). */
+  readonly legScale: number
   private readonly hipsRestLocal = new Vector3()
   private readonly tq = new Quaternion()
   private readonly tv = new Vector3()

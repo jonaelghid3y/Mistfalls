@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { SKILLS, skillCooldown, type SkillId } from '../combat/skills'
+import { SKILLS, skillCooldown, ult, type SkillId } from '../combat/skills'
 
 /** Skill glyphs (24×24, stroked): drawn as light, so they glow on the dark slots. */
 const ICONS: Record<SkillId, React.ReactNode> = {
@@ -41,6 +41,7 @@ const SLOTS: Array<[SkillId, string]> = [
 /** Bottom-centre rune slots: glowing glyphs with a magic ring that fills as they recharge. */
 export function SkillBar() {
   const refs = useRef<Array<HTMLDivElement | null>>([])
+  const bar = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let raf = 0
     const was = SLOTS.map(() => true)
@@ -48,7 +49,8 @@ export function SkillBar() {
       SLOTS.forEach(([id], i) => {
         const el = refs.current[i]
         if (!el) return
-        const f = skillCooldown[id] / SKILLS[id].cooldown
+        // the ultimate charges from fighting, not from time
+        const f = id === 'sunder' ? 1 - ult.meter : skillCooldown[id] / SKILLS[id].cooldown
         el.style.setProperty('--cd', String(f))
         const ready = f === 0
         el.classList.toggle('rune--ready', ready)
@@ -60,14 +62,29 @@ export function SkillBar() {
         }
         was[i] = ready
         const cd = el.querySelector('.rune__cd')
-        if (cd) cd.textContent = ready ? '' : String(Math.ceil(skillCooldown[id]))
+        if (cd) cd.textContent = ready || id === 'sunder' ? '' : String(Math.ceil(skillCooldown[id]))
       })
+      const m = ult.meter
+      if (bar.current) {
+        bar.current.style.setProperty('--fill', String(m))
+        bar.current.classList.toggle('ultbar--full', m >= 1)
+      }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [])
   return (
+    <>
+    <div className="ultbar" ref={bar}>
+      <div className="ultbar__label">
+        <span>Sunder</span>
+        <span className="ultbar__ready">Ready: press R</span>
+      </div>
+      <div className="ultbar__track">
+        <div className="ultbar__fill" />
+      </div>
+    </div>
     <div className="runes">
       {SLOTS.map(([id, key], i) => (
         <div key={id} className={`rune rune--${id}`} ref={(el) => void (refs.current[i] = el)}>
@@ -84,5 +101,6 @@ export function SkillBar() {
         </div>
       ))}
     </div>
+    </>
   )
 }
