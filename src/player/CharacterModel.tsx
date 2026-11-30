@@ -45,6 +45,9 @@ interface Props {
   scrubTo?: number
 }
 
+/** Seconds for the reach-back sheathe. */
+const SHEATHE_TIME = 0.5
+
 export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo = 0 }: Props) {
   const gltf = useModel(url)
   const weaponGltf = useModel(weapon?.url ?? url)
@@ -109,7 +112,7 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
         blade = holder
         sword = scaled
 
-        // scabbard on the left hip, hilt forward and up; the blade rests inside it
+        // scabbard across the back, hilt up over the right shoulder; the blade rests inside it
         // (in the glb, 'sheath_wrap' is the wooden scabbard body and 'sheath' its fittings)
         const parts = ['sheath_wrap', 'sheath'].map((n) => weaponGltf.scene.getObjectByName(n)).filter((o) => !!o)
         if (parts.length) {
@@ -130,10 +133,11 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
           shScaled.add(shInner)
           hip.add(shScaled)
           hip.name = 'scabbard'
-          const hipJ = rig.joints.hips!
-          hip.position.set(0.13 - hipJ[0], 0.255 - hipJ[1], 0.05 - hipJ[2])
-          hip.rotation.set(1.36, 0.35, -0.15, 'YXZ')
-          rigged.bones.hips.add(hip)
+          // mouth behind the right shoulder, body running down to the left hip
+          const chestJ = rig.joints.chest!
+          hip.position.set(-0.15 - chestJ[0], 0.5 - chestJ[1], -0.15 - chestJ[2])
+          hip.rotation.set(-0.22, 0, 0.85, 'XYZ')
+          rigged.bones.chest.add(hip)
           // the sword sits beside the scabbard in the glb: slide it in, guard at the mouth
           const slide = new Vector3(0.118, 0.1, -0.021)
           sheathedAt.set(...weapon.grip).add(slide).sub(mouth).multiplyScalar(k)
@@ -156,7 +160,7 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
 
   const scrubbed = useRef(false)
   // sword drawn for combat, back in the scabbard after a few calm seconds
-  const draw = useRef({ drawn: true, calm: 0 })
+  const draw = useRef({ drawn: true, calm: 0, sheathT: -1 })
   const setDrawn = (on: boolean) => {
     const d = draw.current
     if (d.drawn === on || !built.sword || !built.holder) return
@@ -188,17 +192,25 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
     const d = draw.current
     if (a.attack || a.charge > 0) {
       d.calm = 0
+      d.sheathT = -1
       if (!d.drawn) {
         setDrawn(true)
         if (!script) sfx.draw()
       }
     } else {
       d.calm += dt
-      if (d.drawn && d.calm > 2.6 && a.grounded && a.dodge < 0) {
-        setDrawn(false)
-        if (!script) sfx.sheathe()
+      // sheathe: reach back over the shoulder, slide the blade home at the top of the reach
+      if (d.drawn && d.sheathT < 0 && d.calm > 2.6 && a.grounded && a.dodge < 0) d.sheathT = 0
+      if (d.sheathT >= 0) {
+        d.sheathT += dt
+        if (d.drawn && d.sheathT >= SHEATHE_TIME * 0.5) {
+          setDrawn(false)
+          if (!script) sfx.sheathe()
+        }
+        if (d.sheathT >= SHEATHE_TIME || a.dodge >= 0) d.sheathT = -1
       }
     }
+    built.animator.reach = d.sheathT >= 0 ? Math.sin((d.sheathT / SHEATHE_TIME) * Math.PI) : 0
     built.animator.armed = d.drawn
     built.animator.update(dt, a)
     const r = built.animator.rootOut

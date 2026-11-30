@@ -15,6 +15,8 @@ export interface HitInfo {
   lift: number
   heavy: boolean
   hitStopMs: number
+  /** A clean cut (R wave, iaido): targets that can be cut in half are. */
+  cut?: boolean
 }
 
 export interface Hittable {

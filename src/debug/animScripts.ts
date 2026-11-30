@@ -51,7 +51,8 @@ export const SCRIPTS: Record<string, { length: number; at: (t: number) => AnimIn
     at: (t) => (t < 0.75 ? { ...base(), charge: Math.min(1, t / 0.7) } : chain(['heavy'], t - 0.75, base())),
   },
   iaido: { length: 1.0, at: (t) => chain(['iaido'], t, base()) },
-  sunder: { length: 1.3, at: (t) => chain(['sunder'], t, { ...base(), grounded: !(t > 0.18 && t < 0.62) }) },
-  kick: { length: 0.48, at: (t) => chain(['kick'], t, base()) },
+  sunder: { length: 1.15, at: (t) => chain(['sunder'], t, base()) },
+  kick: { length: 0.5, at: (t) => chain(['kick'], t, base()) },
+  flyKick: { length: 0.66, at: (t) => chain(['flyKick'], t, { ...base(), speed: 6, sprint: true }) },
   runSlash: { length: 0.5, at: (t) => chain(['runSlash'], t, { ...base(), speed: 6, sprint: true }) },
 }

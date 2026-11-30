@@ -1,11 +1,11 @@
 /**
- * R: the slash wave. Leaves the blade on the slam, races forward along the ground, cuts every
- * target it passes and splits any house standing on its line. Rendered as a tall glowing
- * crescent (two crossed additive sheets) plus a trail of sparks and dust.
+ * R: the slash wave. A wide horizontal crescent leaves the blade on the landing sweep and
+ * races outward in a fan, cutting every target in it (made for a chasing horde) and slicing
+ * through the walls of any house it reaches: the top slides off (see KitProp).
  */
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { AdditiveBlending, DoubleSide, Group, Mesh, PlaneGeometry, ShaderMaterial, Vector3 } from 'three'
+import { AdditiveBlending, CircleGeometry, DoubleSide, Group, Mesh, ShaderMaterial, Vector3 } from 'three'
 import { events } from '../core/events'
 import { FIXED_STEP, gameLoop } from '../core/loop'
 import { useFixedStep } from '../core/useFixedStep'
@@ -13,8 +13,9 @@ import { addTrauma } from '../camera/cameraState'
 import { sfx } from '../audio/sfx'
 import { burst } from '../vfx/particles'
 import { hittables } from './hittables'
-import { segDist, SKILLS } from './skills'
+import { SKILLS } from './skills'
 import { splittables } from './splittables'
+import { wrapAngle } from '../player/controller'
 
 interface Wave {
   origin: Vector3
@@ -24,66 +25,65 @@ interface Wave {
   hit: Set<string>
   alive: boolean
   group: Group
+  mat: ShaderMaterial
 }
 
 const MAX = 3
-const HEIGHT = 4.2
+/** Band thickness of the crescent in metres. */
+const BAND = 1.1
 
 const VERT = /* glsl */ `
-  varying vec2 vUv;
-  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  varying vec2 vP;
+  void main() { vP = vec2(position.x, position.z); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
 `
-// crescent: a bright arc that bulges toward +x (forward in its sheet), hot core, violet rim
+// a hot band along the outer rim, constant width in metres, fading to the sides of the fan
 const FRAG = /* glsl */ `
+  uniform float uRadius;
   uniform float uFade;
-  varying vec2 vUv;
+  uniform float uHalf;
+  varying vec2 vP;
   void main() {
-    vec2 p = vUv * 2.0 - 1.0;               // -1..1
-    float y = p.y;
-    float bulge = 0.55 * (1.0 - y * y);       // arc shape
-    float d = abs(p.x - bulge + 0.25) / (0.05 + 0.32 * (1.0 - y * y));
-    float body = smoothstep(1.0, 0.0, d);
-    float core = smoothstep(0.25, 0.0, d);
-    float tips = smoothstep(1.0, 0.75, abs(y));
-    vec3 col = vec3(0.6, 0.45, 1.0) * body * 1.6 + vec3(1.0) * core * 3.5;
-    float a = (body * 0.8 + core) * tips * uFade;
+    float r = length(vP);
+    float d = (1.0 - r) * uRadius;               // metres in from the rim
+    float band = smoothstep(${BAND.toFixed(2)}, 0.0, d) * step(0.0, d);
+    float core = smoothstep(0.18, 0.0, abs(d - 0.12));
+    float ang = abs(atan(vP.x, vP.y)) / uHalf;    // 0 centre .. 1 edge of the fan
+    float sides = smoothstep(1.0, 0.7, ang);
+    vec3 col = vec3(0.55, 0.42, 1.0) * band * 1.4 + vec3(1.0) * core * 3.5;
+    float a = (band * 0.7 + core) * sides * uFade;
     if (a < 0.003) discard;
     gl_FragColor = vec4(col * a, a);
   }
 `
 
 export function SunderWaves() {
-  const mat = useMemo(
-    () =>
-      new ShaderMaterial({
+  const half = SKILLS.sunder.halfAngle
+  const waves = useMemo<Wave[]>(() => {
+    const geo = new CircleGeometry(1, 48, -Math.PI / 2 - half, half * 2)
+    geo.rotateX(-Math.PI / 2) // lie flat: (x, y) -> (x, -y as z), so the fan points along +z
+    return Array.from({ length: MAX }, () => {
+      const mat = new ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
-        uniforms: { uFade: { value: 1 } },
+        uniforms: { uRadius: { value: 1 }, uFade: { value: 1 }, uHalf: { value: half } },
         transparent: true,
         depthWrite: false,
         blending: AdditiveBlending,
         side: DoubleSide,
-      }),
-    [],
-  )
-  const waves = useMemo<Wave[]>(() => {
-    const side = new PlaneGeometry(2.6, HEIGHT) // in the forward/up plane
-    const front = new PlaneGeometry(1.1, HEIGHT) // facing the camera behind
-    return Array.from({ length: MAX }, () => {
+      })
       const g = new Group()
-      const a = new Mesh(side, mat.clone())
-      a.rotation.y = -Math.PI / 2 // plane x axis -> forward (+z of the group)
-      const b = new Mesh(front, mat.clone())
-      for (const m of [a, b]) {
-        m.position.y = HEIGHT / 2 - 0.3
+      // two sheets a little apart read as a thick slice of light
+      for (const y of [0, 0.25]) {
+        const m = new Mesh(geo, mat)
+        m.position.y = y
         m.frustumCulled = false
         m.renderOrder = 11
+        g.add(m)
       }
-      g.add(a, b)
       g.visible = false
-      return { origin: new Vector3(), dirX: 0, dirZ: 1, dist: 0, hit: new Set<string>(), alive: false, group: g }
+      return { origin: new Vector3(), dirX: 0, dirZ: 1, dist: 0, hit: new Set<string>(), alive: false, group: g, mat }
     })
-  }, [mat])
+  }, [half])
 
   useEffect(
     () =>
@@ -92,7 +92,7 @@ export function SunderWaves() {
         w.origin.set(e.origin.x, e.origin.y, e.origin.z)
         w.dirX = e.dirX
         w.dirZ = e.dirZ
-        w.dist = 0
+        w.dist = 0.6
         w.hit.clear()
         w.alive = true
         w.group.visible = true
@@ -107,21 +107,26 @@ export function SunderWaves() {
       if (!w.alive) continue
       const d0 = w.dist
       w.dist = Math.min(S.range, w.dist + S.speed * dt)
-      const ax = w.origin.x + w.dirX * d0
-      const az = w.origin.z + w.dirZ * d0
-      const bx = w.origin.x + w.dirX * w.dist
-      const bz = w.origin.z + w.dirZ * w.dist
+      const facing = Math.atan2(w.dirX, w.dirZ)
+      const inFan = (x: number, z: number, r: number) => {
+        const dx = x - w.origin.x
+        const dz = z - w.origin.z
+        const d = Math.hypot(dx, dz)
+        if (d - r > w.dist || d + r < d0 - BAND) return -1
+        const ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - facing))
+        return ang <= half + Math.atan2(r, Math.max(d, 0.5)) ? d : -1
+      }
       // targets
       for (const h of hittables.values()) {
         if (!h.alive() || w.hit.has(h.id)) continue
         h.position(tp)
-        if (Math.abs(tp.y - w.origin.y) > HEIGHT) continue
-        if (segDist(ax, az, bx, bz, tp.x, tp.z).d > S.width + h.radius) continue
+        if (Math.abs(tp.y - w.origin.y) > 3) continue
+        const d = inFan(tp.x, tp.z, h.radius)
+        if (d < 0) continue
         w.hit.add(h.id)
-        const side = Math.sign((tp.x - ax) * w.dirZ - (tp.z - az) * w.dirX) || 1
-        const kx = w.dirX * 0.6 + w.dirZ * side * 0.8
-        const kz = w.dirZ * 0.6 - w.dirX * side * 0.8
-        h.onHit({ attacker: 'player', dirX: kx, dirZ: kz, damage: 8, knockback: 10, lift: 0.6, heavy: true, hitStopMs: 90 })
+        const kx = (tp.x - w.origin.x) / Math.max(d, 0.01)
+        const kz = (tp.z - w.origin.z) / Math.max(d, 0.01)
+        h.onHit({ attacker: 'player', dirX: kx, dirZ: kz, damage: 8, knockback: 10, lift: 0.5, heavy: true, hitStopMs: 90, cut: true })
         gameLoop.localFreeze(h.id, 90)
         events.emit('hit', {
           attacker: 'player',
@@ -135,21 +140,24 @@ export function SunderWaves() {
         })
         sfx.hit(h.material, true)
       }
-      // houses on the line
+      // houses: the walls are cut once the rim reaches the middle of the house
       for (const s of splittables.values()) {
         if (!s.intact() || w.hit.has(s.id)) continue
-        const { d, t } = segDist(w.origin.x, w.origin.z, bx, bz, s.x, s.z)
-        if (d > s.radius * 0.85 || t < 0.999) continue // wait until the wave reaches the centre
+        const d = inFan(s.x, s.z, s.radius * 0.6)
+        if (d < 0 || d > w.dist) continue
         w.hit.add(s.id)
-        s.split(w.origin.x, w.origin.z, w.dirX, w.dirZ)
+        s.split('horizontal', w.origin.x, w.origin.z, w.dirX, w.dirZ, S.tilt)
         events.emit('structureSplit', { id: s.id, position: { x: s.x, y: 0, z: s.z } })
         addTrauma(0.15)
         sfx.swing(true)
       }
-      // ground scar: a puff of grit every ~1.5 m
-      if (Math.floor(w.dist / 1.5) !== Math.floor(d0 / 1.5)) {
-        tp.set(bx, w.origin.y - 0.45, bz)
-        burst('stone', tp, w.dirX, w.dirZ, false, w.origin.y - 0.55)
+      // grit thrown up along the rim every ~2 m
+      if (Math.floor(w.dist / 2) !== Math.floor(d0 / 2)) {
+        for (const a of [-0.6, 0, 0.6]) {
+          const ang = facing + a * half
+          tp.set(w.origin.x + Math.sin(ang) * w.dist, w.origin.y - 0.45, w.origin.z + Math.cos(ang) * w.dist)
+          burst('stone', tp, Math.sin(ang), Math.cos(ang), false, w.origin.y - 0.55)
+        }
       }
       if (w.dist >= S.range) {
         w.alive = false
@@ -164,11 +172,11 @@ export function SunderWaves() {
       if (!w.alive) continue
       // interpolate between fixed steps
       const d = Math.min(SKILLS.sunder.range, w.dist + SKILLS.sunder.speed * FIXED_STEP * a)
-      w.group.position.set(w.origin.x + w.dirX * d, w.origin.y - 0.55, w.origin.z + w.dirZ * d)
-      w.group.rotation.y = Math.atan2(w.dirX, w.dirZ)
-      const fade = Math.min(1, (SKILLS.sunder.range - w.dist) / 6) * Math.min(1, 0.4 + w.dist / 3)
-      for (const c of w.group.children) ((c as Mesh).material as ShaderMaterial).uniforms.uFade!.value = fade
-      w.group.scale.setScalar(0.85 + Math.min(1, w.dist / 8) * 0.35)
+      w.group.position.set(w.origin.x, w.origin.y - 0.1, w.origin.z)
+      w.group.rotation.set(0, Math.atan2(w.dirX, w.dirZ), SKILLS.sunder.tilt, 'YXZ') // slanted slash
+      w.group.scale.set(d, 1, d)
+      w.mat.uniforms.uRadius!.value = d
+      w.mat.uniforms.uFade!.value = Math.min(1, (SKILLS.sunder.range - d) / 7)
     }
   })
 

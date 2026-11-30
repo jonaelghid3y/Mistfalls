@@ -25,7 +25,8 @@ const ATTACK_FX: Record<AttackId, { hop?: [number, number] }> = {
   light2: { hop: [0.4, 0.03] },
   light3: {},
   heavy: { hop: [0.2, 0.1] },
-  kick: { hop: [0.38, 0.07] },
+  kick: {},
+  flyKick: {},
   runSlash: { hop: [0.25, 0.08] },
   iaido: {},
   sunder: {},
@@ -41,9 +42,29 @@ const CLIPS = {
   tuck: 'Jump_Land',
 }
 /** Metres travelled per run cycle at our scale: drives clip speed so feet don't slide. */
-// short and quick: a chibi scurries rather than strides
-const RUN_STRIDE = 1.05
-const SPRINT_STRIDE = 1.6
+// long, driving strides: an athlete, not a toddler
+const RUN_STRIDE = 1.3
+const SPRINT_STRIDE = 2.1
+
+/** Sprint: the ninja run. Body pitched forward, both arms swept straight back. */
+const NINJA_ARMS: Partial<Record<Channel, number>> = {
+  'upperArm.L.x': 1.15,
+  'upperArm.L.z': 0.25,
+  'upperArm.R.x': 1.15,
+  'upperArm.R.z': -0.25,
+  'foreArm.L.x': -0.15,
+  'foreArm.R.x': -0.15,
+}
+
+/** Sheathing: the sword hand reaches up and back over the right shoulder. */
+const REACH_POSE: Partial<Record<Channel, number>> = {
+  'upperArm.R.x': -2.5,
+  'upperArm.R.y': 0.3,
+  'upperArm.R.z': -0.35,
+  'foreArm.R.x': -1.7,
+  'chest.y': -0.25,
+  'head.y': -0.2,
+}
 
 /** Roll: a tight ball, knees to chest, arms hugging the shins. */
 const ROLL_POSE: Partial<Record<Channel, number>> = {
@@ -74,6 +95,8 @@ export class ClipAnimator {
   weaponHandW = 0
   /** Sword drawn (combat stance) or sheathed (relaxed idle). Set by the character. */
   armed = false
+  /** 0..1 reach-back pose while the sword is put away. */
+  reach = 0
   private armedW = 0
   private wasRolling = false
   private idleW = 1
@@ -169,7 +192,7 @@ export class ClipAnimator {
       over(CLIPS.tuck, this.dodgeW)
     }
     const rolling = a.dodge >= 0
-    if (this.wasRolling && !rolling) this.squash = Math.max(this.squash, 0.55) // pop out of the ball
+    if (this.wasRolling && !rolling) this.squash = Math.max(this.squash, 0.25) // land out of the roll
     this.wasRolling = rolling
 
     // ---- attacks and charge are hand-keyed (attacks.ts), layered on after the retarget ----
@@ -196,22 +219,34 @@ export class ClipAnimator {
       for (const [ch, v] of Object.entries(ROLL_POSE) as Array<[Channel, number]>) this.pose.set(ch, v)
       this.blendPose(tuck)
     }
-    // chibi bounce on top of the run clip: a little hop every step, waddle, head bob
+    // athletic run on top of the clip: pitched forward, driving shoulders, steady head,
+    // a low hip line. Sprinting turns into the ninja run with the arms swept back.
     const runAct = this.act(a.sprint ? CLIPS.sprint : CLIPS.run)
-    const bounceW = move * (1 - this.airW) * (1 - this.attackW) * (1 - this.dodgeW)
-    let bounceY = 0
-    let stepSquash = 0
-    if (runAct && bounceW > 0.01) {
+    const bodyW = move * (1 - this.airW) * (1 - this.attackW) * (1 - this.dodgeW)
+    let lowY = 0
+    if (runAct && bodyW > 0.01) {
       const p = (runAct.time / runAct.getClip().duration) * Math.PI * 2
       const s1 = Math.sin(p)
-      const up = Math.abs(s1) // two bumps per cycle = one per step
-      bounceY = (0.035 + 0.02 * this.sprintW) * up * bounceW
-      stepSquash = Math.pow(1 - up, 4) * 0.07 * bounceW
-      this.mulLocal('spine', -0.16 * bounceW, s1 * 0.12 * bounceW, 0) // upright, chest twists
-      this.mulLocal('hips', 0, 0, s1 * 0.12 * bounceW) // waddle
-      this.mulLocal('head', 0.08 * up * bounceW, 0, -s1 * 0.1 * bounceW)
-      this.mulLocal('upperArm.L', 0, 0, 0.25 * bounceW) // arms a bit out, cartoon balance
-      this.mulLocal('upperArm.R', 0, 0, -0.25 * bounceW * (1 - this.armedW * 0.6))
+      const pitch = (0.14 + 0.26 * this.sprintW) * bodyW
+      this.mulLocal('spine', pitch, 0, 0)
+      this.mulLocal('chest', 0.06 * bodyW, s1 * 0.14 * bodyW, 0) // shoulders drive against the legs
+      this.mulLocal('hips', 0, -s1 * 0.1 * bodyW, 0)
+      this.mulLocal('head', -pitch * 0.8, -s1 * 0.1 * bodyW, 0) // eyes stay level on the road
+      lowY = -(0.025 + 0.02 * this.sprintW) * bodyW
+      const ninja = this.sprintW * bodyW
+      if (ninja > 0.01) {
+        this.pose.clear()
+        for (const [ch, v] of Object.entries(NINJA_ARMS) as Array<[Channel, number]>) this.pose.set(ch, v)
+        this.blendPose(ninja * 0.9)
+      }
+    } else if (bodyW <= 0.01 && this.airW < 0.5 && this.dodgeW < 0.1 && this.attackW < 0.5) {
+      // standing: a slightly lower, ready stance
+      this.mulLocal('spine', 0.05 * this.armedW, 0, 0)
+    }
+    if (this.reach > 0.001) {
+      this.pose.clear()
+      for (const [ch, v] of Object.entries(REACH_POSE) as Array<[Channel, number]>) this.pose.set(ch, v)
+      this.blendPose(this.reach * (1 - this.attackW))
     }
     if (this.chargeW > 0.001) {
       const cw = this.chargeW * MathUtils.smoothstep(a.charge || 1, 0, 0.35)
@@ -258,12 +293,13 @@ export class ClipAnimator {
     this.rootOut.rotX = rotX + flip
     this.rootOut.rotY = spin
     this.squash = Math.max(0, this.squash - tdt * 5)
-    const sq = Math.sin(Math.min(1, this.squash) * Math.PI) * 0.16
+    const sq = Math.sin(Math.min(1, this.squash) * Math.PI) * 0.08
     const st = MathUtils.clamp(hop, -0.1, 0.3)
+    hop = MathUtils.clamp(hop, -0.1, 0.6)
     const ball = rolling ? Math.sin(Math.min(1, a.dodge) * Math.PI) : 0
-    this.rootOut.scaleY = 1 - sq + st * 0.5 - stepSquash - ball * 0.1
-    this.rootOut.scaleXZ = 1 + sq * 0.5 - st * 0.25 + stepSquash * 0.5 + ball * 0.06
-    this.rootOut.y = hop + bounceY + ball * 0.07
+    this.rootOut.scaleY = 1 - sq + st * 0.2
+    this.rootOut.scaleXZ = 1 + sq * 0.4 - st * 0.1
+    this.rootOut.y = hop + lowY + ball * 0.05
   }
 
   /** Slerp each posed bone's local rotation toward the hand-keyed Euler pose (order YXZ). */

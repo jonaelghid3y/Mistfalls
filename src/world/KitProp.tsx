@@ -24,6 +24,8 @@ import { flash, impactFrame, lightning } from '../vfx/screenFx'
 
 /** The cut glows on the still-standing house this long before it falls apart. */
 const SPLIT_DELAY = 0.75
+const UP = new Vector3(0, 1, 0)
+const tmpAxis = new Vector3()
 
 export interface PropPlacement {
   name: string
@@ -71,6 +73,10 @@ interface Cut {
   released: boolean
   center: Vector3
   height: number
+  mode: 'vertical' | 'horizontal'
+  /** Horizontal mode: where the cut runs (world y) and the bottom half's resting pivot. */
+  cutY: number
+  base: Vector3
 }
 
 let splitId = 0
@@ -94,19 +100,38 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
       z: pos[2],
       radius: r,
       intact: () => !cutRef.current,
-      split: (ox, oz, dx, dz) => {
-        const dir = new Vector3(dx, 0, dz).normalize()
-        const normal = new Vector3(dir.z, 0, -dir.x)
-        // pivot: the house centre projected onto the cut line
-        const t = (pos[0] - ox) * dir.x + (pos[2] - oz) * dir.z
-        const pivot = new Vector3(ox + dir.x * t, pos[1], oz + dir.z * t)
-        // world plane -> mesh object space
+      split: (mode, ox, oz, dx, dz, tilt = 0) => {
         const world = new Matrix4().compose(
           new Vector3(...pos),
           new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), rotY),
           new Vector3(scale, scale, scale),
         )
-        const local = new Plane().setFromNormalAndCoplanarPoint(normal, pivot).applyMatrix4(world.clone().invert())
+        const height = piece.size.y * scale
+        const cutY = pos[1] + height * 0.36
+        let dir: Vector3
+        let normal: Vector3
+        let pivot: Vector3
+        let plane: Plane
+        if (mode === 'horizontal') {
+          // the top slides off away from the swordsman, tipping over its far edge
+          dir = new Vector3(pos[0] - ox, 0, pos[2] - oz)
+          if (dir.lengthSq() < 1e-6) dir.set(dx, 0, dz)
+          dir.normalize()
+          // slanted cut: up, rolled about the wave's direction so it rises to its left
+          const f = Math.atan2(dx, dz)
+          normal = new Vector3(-Math.sin(tilt) * Math.cos(f), Math.cos(tilt), Math.sin(tilt) * Math.sin(f))
+          pivot = new Vector3(pos[0], cutY, pos[2]).addScaledVector(dir, r * 0.75)
+          plane = new Plane().setFromNormalAndCoplanarPoint(normal, new Vector3(pos[0], cutY, pos[2]))
+        } else {
+          dir = new Vector3(dx, 0, dz).normalize()
+          normal = new Vector3(dir.z, 0, -dir.x)
+          // pivot: the house centre projected onto the cut line
+          const t = (pos[0] - ox) * dir.x + (pos[2] - oz) * dir.z
+          pivot = new Vector3(ox + dir.x * t, pos[1], oz + dir.z * t)
+          plane = new Plane().setFromNormalAndCoplanarPoint(normal, pivot)
+        }
+        // world plane -> mesh object space
+        const local = plane.applyMatrix4(world.clone().invert())
         const a = new Vector4(local.normal.x, local.normal.y, local.normal.z, local.constant)
         const b = a.clone().multiplyScalar(-1)
         const c: Cut = {
@@ -117,8 +142,11 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
           fall: [0.38 + Math.random() * 0.25, 0.38 + Math.random() * 0.25],
           t: 0,
           released: false,
-          center: new Vector3(pos[0], pos[1] + piece.size.y * scale * 0.4, pos[2]),
-          height: piece.size.y * scale,
+          center: new Vector3(pos[0], pos[1] + height * 0.4, pos[2]),
+          height,
+          mode,
+          cutY,
+          base: new Vector3(...pos),
         }
         cutRef.current = c
         setCut(c)
@@ -159,6 +187,26 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
     const u = c.released ? c.t - SPLIT_DELAY : 0
     const fallU = Math.min(1, (u * u) / 0.55)
     const bounce = u > 0.74 ? Math.sin(Math.min(1, (u - 0.74) / 0.3) * Math.PI) * 0.04 : 0
+    if (c.mode === 'horizontal') {
+      const top = halves[0]!.current
+      const bottom = halves[1]!.current
+      if (bottom) bottom.position.copy(c.base)
+      if (top) {
+        // slide off the stump, tip over the far edge, crash down
+        const slide = c.released ? Math.min(1, u / 0.35) : 0
+        const tip = c.released ? Math.min(1, Math.max(0, u - 0.12) ** 2 / 0.45) : 0
+        const axis = tmpAxis.crossVectors(UP, c.dir).normalize()
+        top.quaternion.copy(tq.setFromAxisAngle(axis, tip * 1.35 * c.fall[0]! * 2.2))
+        top.position.copy(c.pivot).addScaledVector(c.dir, slide * 0.9 + tip * 1.4)
+        top.position.y = c.pivot.y - (c.cutY - c.base.y) * 0.9 * tip
+      }
+      const heat = c.released ? Math.max(0, 1 - u / 3) : Math.min(1, c.t * 4)
+      for (const m of c.mats) {
+        const sh = (m.userData as { shader?: WebGLProgramParametersWithUniforms }).shader
+        if (sh) sh.uniforms.uHeat!.value = heat
+      }
+      return
+    }
     for (let i = 0; i < 2; i++) {
       const g = halves[i]!.current
       if (!g) continue
@@ -186,15 +234,15 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
       </RigidBody>
     )
   }
-  const off: [number, number, number] = [pos[0] - cut.pivot.x, pos[1] - cut.pivot.y, pos[2] - cut.pivot.z]
+  const pivots = cut.mode === 'horizontal' ? [cut.pivot, cut.base] : [cut.pivot, cut.pivot]
   return (
     <>
       {[0, 1].map((i) => (
-        <group key={i} ref={halves[i]} position={cut.pivot}>
+        <group key={i} ref={halves[i]} position={pivots[i]}>
           <mesh
             geometry={piece.geometry}
             material={cut.mats[i]}
-            position={off}
+            position={[pos[0] - pivots[i]!.x, pos[1] - pivots[i]!.y, pos[2] - pivots[i]!.z]}
             rotation={[0, rotY, 0]}
             scale={scale}
             castShadow={shadow}

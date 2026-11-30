@@ -21,6 +21,7 @@ import { AnimLab } from '../debug/AnimLab'
 import { Particles } from '../vfx/Particles'
 import { SwordTrail } from '../vfx/SwordTrail'
 import { SlashFX } from '../vfx/SlashFX'
+import { ShockRings } from '../vfx/ShockRings'
 import { SunderWaves } from '../combat/SunderWaves'
 import { SkillBar } from '../ui/SkillBar'
 import { FlashLight, ScreenFX } from '../vfx/ScreenFX'
@@ -128,6 +129,7 @@ export function App() {
               <Particles />
               <SwordTrail />
               <SlashFX />
+              <ShockRings />
               <SunderWaves />
               <FlashLight />
               <DevCam />

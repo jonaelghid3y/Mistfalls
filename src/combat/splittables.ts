@@ -7,7 +7,12 @@ export interface Splittable {
   x: number
   z: number
   radius: number
-  split(originX: number, originZ: number, dirX: number, dirZ: number): void
+  /**
+   * Cut it. 'vertical': a vertical plane along (dirX, dirZ) through the origin, halves fall
+   * apart sideways. 'horizontal': cut through the walls (tilted by `tilt` radians, rising to
+   * the left of dir), the top slides off away from the origin.
+   */
+  split(mode: 'vertical' | 'horizontal', originX: number, originZ: number, dirX: number, dirZ: number, tilt?: number): void
   intact(): boolean
 }
 

@@ -101,6 +101,8 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       attackPower: 1,
       comboQueued: false,
       swung: false,
+      blasted: false,
+      impacted: false,
       hitIds: new Set<string>(),
       charge: 0,
       chargeT: 0,
@@ -181,12 +183,14 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     s.attackPower = power
     s.comboQueued = false
     s.swung = false
+    s.blasted = false
+    s.impacted = false
     s.hitIds.clear()
     let f = moving ? facingFromDir(wishX, wishZ) : s.facing
     const assist = assistFacing(s.pos, f, 60, clip.range + 1)
     if (assist !== null) f = assist
     s.facing = f
-    if (id !== 'runSlash') s.vel.multiplyScalar(0.2)
+    if (id !== 'runSlash' && id !== 'flyKick') s.vel.multiplyScalar(0.2)
   }
 
   const startDodge = (wishX: number, wishZ: number, moving: boolean) => {
@@ -209,7 +213,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
   /** Land one hit on a target: damage, knockback, hit-stop, particles, sound. */
   const hitTarget = (
     h: Hittable,
-    o: { damage: number; knockback: number; lift: number; heavy: boolean; hitStopMs: number },
+    o: { damage: number; knockback: number; lift: number; heavy: boolean; hitStopMs: number; cut?: boolean },
     fromX: number,
     fromZ: number,
   ) => {
@@ -330,7 +334,10 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         const fast = s.sprinting && Math.hypot(s.vel.x, s.vel.z) > t.runSpeed * 1.05
         startAttack(fast ? 'runSlash' : 'light1', wishX, wishZ, moving)
       } else if (input.consume('kick')) {
-        startAttack('kick', wishX, wishZ, moving)
+        // standing: a launching push kick; on the run: a leaping side kick
+        const running = moving && Math.hypot(s.vel.x, s.vel.z) > t.runSpeed * 0.6
+        startAttack(running ? 'flyKick' : 'kick', wishX, wishZ, moving)
+        if (running) sfx.swing(true)
       } else if (input.peek('skillE') && skillCooldown.iaido === 0) {
         input.consume('skillE')
         startAttack('iaido', wishX, wishZ, moving)
@@ -428,12 +435,13 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         s.blinkAnim = s.blinkI
         s.blinkI++
         if (s.blinkI === s.chain.length && s.chain.length > 1) {
-          impactFrame(0.06)
-          flash(0.35, 0.2)
-          slowMo(0.4, 0.3)
+          impactFrame(0.05)
+          flash(0.3, 0.15)
         }
-      } else if (s.blinkI >= Math.max(1, s.chain.length) && s.blinkT >= B.finish) {
+      } else if (s.blinkI >= Math.max(1, s.chain.length) && (s.blinkT >= B.finish || moving)) {
+        // straight back to running: carry some speed out of the last blink
         s.mode = 'move'
+        s.vel.set(Math.sin(s.facing) * t.runSpeed * 0.6, 0, Math.cos(s.facing) * t.runSpeed * 0.6)
       }
     }
 
@@ -501,7 +509,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
               width: 0.5,
               life: 0.4,
             })
-            hitTarget(h, { damage: clip.damage, knockback: clip.knockback, lift: clip.lift, heavy: true, hitStopMs: clip.hitStopMs }, s.dashFrom.x, s.dashFrom.z)
+            hitTarget(h, { damage: clip.damage, knockback: clip.knockback, lift: clip.lift, heavy: true, hitStopMs: clip.hitStopMs, cut: true }, s.dashFrom.x, s.dashFrom.z)
           }
           sfx.ring()
           impactFrame(0.09)
@@ -525,24 +533,18 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         } else {
           s.vel.multiplyScalar(1 - approachFactor(dt, 0.06))
         }
-        if (s.skillStep === 0 && u >= 0.14) {
-          s.skillStep = 1
-          s.vy = 8.5 // leap
-          s.grounded = false
-          sfx.swing(true)
-        }
-        if (s.skillStep === 1 && u >= 0.38) {
+        if (s.skillStep === 0 && u >= 0.2) {
           s.skillStep = 2
-          slowMo(0.35, 0.35) // hang at the top of the flip
+          slowMo(0.35, 0.45) // the coil: time crawls while the blade drops back
+          sfx.charged()
         }
         if (s.skillStep === 2 && u >= R.slamAt) {
           s.skillStep = 3
-          s.vy = -18
           impactFrame(0.08)
           flash(0.5, 0.25)
           events.emit('sunderWave', { origin: { x: s.pos.x + fx * 0.8, y: s.pos.y, z: s.pos.z + fz * 0.8 }, dirX: fx, dirZ: fz })
           findTargetsInArc(s.pos, s.facing, clip.range, clip.arc, tmp.targets)
-          for (const h of tmp.targets) hitTarget(h, clip, s.pos.x, s.pos.z)
+          for (const h of tmp.targets) hitTarget(h, { ...clip, cut: true }, s.pos.x, s.pos.z)
           gameLoop.localFreeze(PLAYER_ID, clip.hitStopMs)
           addTrauma(clip.trauma)
           sfx.hit('stone', true)
@@ -580,8 +582,25 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         }
         // active window: test the arc, each target once per swing
         if (u >= clip.hitStart && u <= clip.hitEnd) {
-          const reach = clip.range * (clip.heavy ? Math.min(1.2, 0.85 + s.attackPower * 0.25) : 1)
-          findTargetsInArc(s.pos, s.facing, reach, clip.arc, tmp.targets)
+          const power = clip.id === 'heavy' ? Math.min(1.2, 0.85 + s.attackPower * 0.25) : 1
+          let reach = clip.range * power
+          let arc = clip.arc
+          if (clip.blast) {
+            // all-round blast: one ring out along the street, everything inside is thrown out
+            const r = clip.blast * power
+            if (!s.blasted) {
+              s.blasted = true
+              events.emit('shockRing', { position: { x: s.pos.x, y: s.pos.y - 0.45, z: s.pos.z }, radius: r * 1.15, life: 0.32 })
+              if (clip.id === 'heavy') {
+                flash(0.35 * power, 0.18)
+                impactFrame(0.05)
+                addTrauma(0.2)
+              }
+            }
+            reach = Math.max(reach, r)
+            arc = 360
+          }
+          findTargetsInArc(s.pos, s.facing, reach, arc, tmp.targets)
           let landed = false
           for (const h of tmp.targets) {
             if (s.hitIds.has(h.id)) continue
@@ -604,6 +623,15 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
           if (landed) {
             gameLoop.localFreeze(PLAYER_ID, clip.hitStopMs * (clip.heavy ? s.attackPower : 1))
             addTrauma(clip.trauma * (clip.heavy ? s.attackPower : 1))
+            if (clip.impact && !s.impacted) {
+              s.impacted = true
+              impactFrame(0.04 + 0.04 * clip.impact)
+              flash(0.45 * clip.impact, 0.15)
+              if (clip.id === 'kick' || clip.id === 'flyKick') {
+                events.emit('shockRing', { position: { x: tmp.tp.x, y: s.pos.y - 0.2, z: tmp.tp.z }, radius: 1.1, life: 0.22 })
+                sfx.hit('stone', true)
+              }
+            }
           }
         }
         if (u >= 1) {

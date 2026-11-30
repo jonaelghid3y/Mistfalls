@@ -38,6 +38,8 @@ export interface GameEvents {
   slashLine: { from: Vec3Like; to: Vec3Like; width: number; life: number }
   /** R: a giant slash wave leaves the blade. */
   sunderWave: { origin: Vec3Like; dirX: number; dirZ: number }
+  /** A ground shockwave ring (heavy spin, kicks). */
+  shockRing: { position: Vec3Like; radius: number; life: number }
   /** A building was cut in half. */
   structureSplit: { id: string; position: Vec3Like }
 }
