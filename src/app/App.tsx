@@ -16,6 +16,9 @@ import { FollowCamera } from '../camera/FollowCamera'
 import { Village } from '../world/Village'
 import { VILLAGE_SPAWN } from '../world/layout'
 import { PostFX } from '../world/PostFX'
+import { SlashArcs } from '../vfx/SlashArcs'
+import { Craters } from '../vfx/Craters'
+import { StunStars } from '../vfx/StunStars'
 import { DevCam } from '../debug/DevCam'
 import { AnimLab } from '../debug/AnimLab'
 import { Particles } from '../vfx/Particles'
@@ -24,6 +27,7 @@ import { SlashFX } from '../vfx/SlashFX'
 import { ShockRings } from '../vfx/ShockRings'
 import { SunderWaves } from '../combat/SunderWaves'
 import { SkillBar } from '../ui/SkillBar'
+import { Hud } from '../ui/Hud'
 import { FlashLight, ScreenFX } from '../vfx/ScreenFX'
 
 /** `?level=test` opens the greybox movement course instead of the village. */
@@ -129,6 +133,9 @@ export function App() {
               <Particles />
               <SwordTrail />
               <SlashFX />
+              <SlashArcs />
+              <Craters />
+              <StunStars />
               <ShockRings />
               <SunderWaves />
               <FlashLight />
@@ -148,6 +155,7 @@ export function App() {
       {debug && phase === 'playing' && <DebugHud />}
       <ScreenFX />
       {phase === 'playing' && <SkillBar />}
+      {phase === 'playing' && <Hud />}
       <PlayOverlay />
       <LoadingScreen />
     </>

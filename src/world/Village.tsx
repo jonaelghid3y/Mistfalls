@@ -13,6 +13,7 @@ import { TrainingDummy } from './TrainingDummy'
 import { Zombies } from '../enemies/Zombies'
 import { Lamp } from './Lamp'
 import { Atmosphere } from './Atmosphere'
+import { FogWatchers } from './FogWatchers'
 
 const H = 20 // houses: metres per kit unit (cottage ≈ 6 m wide, 11 m to the chimney, chibi scale)
 const P = 13 // props
@@ -99,6 +100,7 @@ export function Village() {
   return (
     <>
       <Atmosphere />
+      <FogWatchers />
       <Suspense fallback={null}>
         <Ground streets={STREETS} />
       </Suspense>

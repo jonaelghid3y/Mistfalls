@@ -1,7 +1,8 @@
 /**
  * One zombie: Jonael's Tripo model, auto-rigged and shambling (zombieAnimator), chasing the
  * player and swinging when close. Hits stagger it, big blows throw it through the air and
- * knock it down, clean cuts (iaido, sunder, blink) take a head or an arm off. Dark blood.
+ * knock it down, clean cuts (iaido, sunder, blink) take a head or an arm off. Green blood.
+ * Zombies lie buried until you come near, then claw up out of a crater of broken street.
  * It dies, lies there, sinks into the street and later shambles back in from its spawn.
  *
  * Body: a dynamic Rapier capsule with locked rotation, driven by setting its velocity each
@@ -11,7 +12,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CapsuleCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier'
-import { Color, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material } from 'three'
+import { AdditiveBlending, CanvasTexture, Color, DodecahedronGeometry, Euler, Sprite, SpriteMaterial, type Texture, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material } from 'three'
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { useModel } from '../core/gltf'
 import { gameLoop } from '../core/loop'
@@ -22,7 +23,7 @@ import { autoRig, type BoneName } from '../player/autoRig'
 import { ANIM_URL } from '../player/characterDef'
 import { playerState } from '../player/playerState'
 import { wrapAngle } from '../player/controller'
-import { burst } from '../vfx/particles'
+import { burst, eruptDirt } from '../vfx/particles'
 import { addTrauma } from '../camera/cameraState'
 import { ZombieAnimator, type ZombieAnimIn } from './zombieAnimator'
 import { partGeometry, prepareZombieGeometry } from './zombieMesh'
@@ -55,6 +56,30 @@ interface Piece {
 
 /** Beyond this the zombie stands and sways; inside it, it comes for you. */
 const AGGRO = 15
+/** Buried zombies dig out when the player comes this close. */
+const RISE_NEAR = 12
+/** Seconds to climb out of the ground. */
+const RISE_TIME = 1.3
+/** Gravity on a thrown rock, m/s². */
+const ROCK_G = 14
+let glowTex: Texture | null = null
+/** A soft round glow (eyes): one small canvas texture shared by every zombie. */
+function glowTexture(): Texture {
+  if (glowTex) return glowTex
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grd.addColorStop(0, 'rgba(255,255,255,1)')
+  grd.addColorStop(0.25, 'rgba(255,255,255,0.85)')
+  grd.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = grd
+  g.fillRect(0, 0, 64, 64)
+  glowTex = new CanvasTexture(c)
+  return glowTex
+}
+const rockGeo = new DodecahedronGeometry(1, 0)
+const rockMat = new MeshStandardMaterial({ color: '#6c655e', roughness: 0.95, flatShading: true })
 const RESPAWN = 9
 const PIECE_LIFE = 6
 
@@ -120,9 +145,24 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       swordHolder.add(pm)
       rigged.bones['hand.R'].add(swordHolder)
     }
+    let eyes: { mat: SpriteMaterial; sprites: Sprite[] } | null = null
+    if (def.eyes) {
+      // glowing eyes in the dark of the visor (bone-local = rest offsets from the head joint)
+      const E = def.eyes
+      const mat = new SpriteMaterial({ map: glowTexture(), color: E.color, blending: AdditiveBlending, depthWrite: false, toneMapped: false })
+      const hj = rigged.rest.head
+      const sprites = [1, -1].map((side) => {
+        const sp = new Sprite(mat)
+        sp.position.set(E.x * side - hj.x, E.y - hj.y, E.z - hj.z)
+        sp.scale.setScalar(E.size)
+        rigged.bones.head.add(sp)
+        return sp
+      })
+      eyes = { mat, sprites }
+    }
     const parts = {} as Record<Part, ReturnType<typeof partGeometry>>
     for (const p of Object.keys(PART_BONES) as Part[]) parts[p] = partGeometry(rigged.mesh.geometry, PART_BONES[p])
-    return { rigged, animator, mat, parts, swordHolder }
+    return { rigged, animator, mat, parts, swordHolder, eyes }
   }, [gltf, animGltf, def])
 
   const st = useMemo(
@@ -143,6 +183,16 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       hitT: -1,
       downT: -1,
       deadT: -1,
+      // -2 buried and waiting, 0.. climbing out, -1 up
+      riseT: -2,
+      throwT: -1,
+      screamT: -1,
+      chargeT: -1,
+      chargeCd: 3 + Math.random() * 3,
+      chargeX: 0,
+      chargeZ: 0,
+      rockCd: 2 + Math.random() * 2,
+      rock: { live: false, held: false, pos: new Vector3(), vel: new Vector3(), spin: 0, floor: 0 },
       flash: 0,
       squash: 0,
       off: new Set<Part>(),
@@ -153,6 +203,7 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
   )
   const pieces = useRef<Piece[]>([])
   const scene = useRef<Group>(null)
+  const rockMesh = useRef<Mesh>(null)
 
   const anim = useMemo<ZombieAnimIn>(() => ({ speed: 0, attack: -1, hit: -1, dead: -1, down: -1, frozen: false }), [])
   const tmp = useMemo(() => ({ v: new Vector3(), q: new Quaternion(), s: new Vector3(), m: new Matrix4() }), [])
@@ -185,7 +236,7 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       t: 0,
     })
     bone.scale.setScalar(0.001)
-    // a gush of dark blood from the stump
+    // a gush of blood from the stump
     for (let i = 0; i < 3; i++) burst('flesh', tmp.v, dirX + (Math.random() - 0.5), dirZ + (Math.random() - 0.5), true, st.pos.y - def.height * 0.5)
   }
 
@@ -194,10 +245,12 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       id: st.id,
       material: 'flesh',
       radius: def.radius,
-      alive: () => st.hp > 0,
+      alive: () => st.hp > 0 && st.riseT !== -2,
       position: (out) => out.set(st.pos.x, st.pos.y + def.height * 0.1, st.pos.z),
       onHit(h) {
         st.hp -= h.damage
+        st.screamT = -1
+        st.chargeT = -1
         st.flash = 1
         st.squash = 1
         const k = h.knockback * def.knockScale
@@ -249,12 +302,15 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     st.air = false
     st.kx = st.kz = 0
     st.cooldown = 1.5
+    st.riseT = -2
+    st.throwT = -1
+    st.screamT = -1
+    st.chargeT = -1
     for (const p of st.off) built.rigged.bones[PART_ROOT[p]].scale.setScalar(1)
     st.off.clear()
     st.pos.set(...spawn)
     st.facing = rotY
     if (rb) {
-      rb.setEnabled(true)
       rb.setTranslation({ x: spawn[0], y: spawn[1] + def.height * 0.5 + 0.05, z: spawn[2] }, true)
       rb.setLinvel({ x: 0, y: 0, z: 0 }, true)
     }
@@ -283,7 +339,27 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     const dist = Math.hypot(dx, dz)
     const toPlayer = Math.atan2(dx, dz)
 
-    if (st.deadT >= 0) {
+    if (st.riseT === -2) {
+      // buried: no body until it digs out
+      if (rb.isEnabled()) rb.setEnabled(false)
+      if (dist < RISE_NEAR) {
+        st.riseT = 0
+        st.facing = toPlayer
+        rb.setEnabled(true)
+        const floor = t.y - def.height * 0.5
+        tmp.v.set(t.x, floor, t.z)
+        const r = Math.max(0.9, def.radius * 2.6)
+        events.emit('crater', { position: { x: t.x, y: floor, z: t.z }, radius: r })
+        eruptDirt(tmp.v, r, floor)
+        burst('stone', tmp.v, 0, 0, true, floor)
+        addTrauma((def.kind === 'brute' ? 0.45 : 0.2) * MathUtils.clamp(1 - dist / RISE_NEAR, 0.2, 1))
+      }
+    } else if (st.riseT >= 0) {
+      // clawing up out of the street
+      st.riseT += dt
+      st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * 2)
+      if (st.riseT >= RISE_TIME) st.riseT = -1
+    } else if (st.deadT >= 0) {
       st.deadT += dt
       if (st.deadT > 4 && rb.isEnabled()) rb.setEnabled(false) // sinking: stop colliding
       if (st.deadT > RESPAWN) respawn()
@@ -322,27 +398,117 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
           addTrauma(0.6 * MathUtils.clamp(1 - pd / (def.slam * 4), 0, 1))
           if (pd < def.slam && !safe) {
             const fall = 1 - 0.5 * (pd / def.slam)
-            playerState.hitBy = { dirX: pd > 1e-3 ? px / pd : fx, dirZ: pd > 1e-3 ? pz / pd : fz, force: def.force * fall }
+            playerState.hitBy = { dirX: pd > 1e-3 ? px / pd : fx, dirZ: pd > 1e-3 ? pz / pd : fz, force: def.force * fall, damage: def.damage }
           }
         } else if (dist < def.reach + 0.35 && ahead > 0.5 && !safe) {
-          playerState.hitBy = { dirX: dx / Math.max(dist, 1e-3), dirZ: dz / Math.max(dist, 1e-3), force: def.force }
+          playerState.hitBy = { dirX: dx / Math.max(dist, 1e-3), dirZ: dz / Math.max(dist, 1e-3), force: def.force, damage: def.damage }
         }
       }
       if (st.attackT >= 1) {
         st.attackT = -1
         st.cooldown = 1.2 + Math.random() * 0.8
       }
+    } else if (st.screamT >= 0) {
+      // the scream: stops dead, eyes flare, a shriek you can see; then it comes for you
+      const C = def.charge!
+      const u0 = st.screamT
+      st.screamT += dt / C.scream
+      st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * 6)
+      if (u0 < 0.15 && st.screamT >= 0.15) {
+        events.emit('shockRing', { position: { x: t.x, y: t.y - def.height * 0.5, z: t.z }, radius: 2.6, life: 0.4 })
+        addTrauma(0.3 * MathUtils.clamp(1 - dist / 12, 0, 1))
+      }
+      if (u0 < 0.5 && st.screamT >= 0.5) {
+        events.emit('shockRing', { position: { x: t.x, y: t.y - def.height * 0.5, z: t.z }, radius: 3.4, life: 0.45 })
+      }
+      if (st.screamT >= 1) {
+        st.screamT = -1
+        st.chargeT = 0
+        st.chargeX = Math.sin(st.facing)
+        st.chargeZ = Math.cos(st.facing)
+      }
+    } else if (st.chargeT >= 0) {
+      // headlong charge along a locked line: dodge sideways and it thunders past
+      const C = def.charge!
+      st.chargeT += dt
+      const ramp = Math.min(1, st.chargeT / 0.2)
+      vx = st.chargeX * C.speed * ramp
+      vz = st.chargeZ * C.speed * ramp
+      st.facing = Math.atan2(st.chargeX, st.chargeZ)
+      const hitR = def.radius + 0.5
+      const pdx = playerState.position.x - t.x
+      const pdz = playerState.position.z - t.z
+      const along = pdx * st.chargeX + pdz * st.chargeZ
+      let done = st.chargeT >= C.time
+      if (Math.hypot(pdx, pdz) < hitR && along > -0.1) {
+        if (!playerState.invulnerable && !playerState.dodging) {
+          playerState.hitBy = { dirX: st.chargeX, dirZ: st.chargeZ, force: C.force, damage: C.damage, stun: C.stun }
+          tmp.v.set(playerState.position.x, playerState.feet.y, playerState.position.z)
+          burst('stone', tmp.v, st.chargeX, st.chargeZ, true, tmp.v.y)
+          events.emit('shockRing', { position: { x: tmp.v.x, y: tmp.v.y, z: tmp.v.z }, radius: 1.4, life: 0.25 })
+          done = true
+        }
+      }
+      if (done) {
+        st.chargeT = -1
+        st.chargeCd = C.cooldown * (0.8 + Math.random() * 0.4)
+        st.cooldown = Math.max(st.cooldown, 0.9)
+      }
+    } else if (st.throwT >= 0) {
+      // rock throw: heave it overhead, hurl it at where the player is heading
+      const R = def.rock!
+      const u0 = st.throwT
+      st.throwT += dt / 1.5
+      if (st.throwT < 0.45) st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * 5)
+      if (u0 < 0.12 && st.throwT >= 0.12) {
+        // tears a chunk out of the street
+        st.rock.held = true
+        st.rock.live = true
+        tmp.v.set(t.x + Math.sin(st.facing) * 0.6, t.y - def.height * 0.5, t.z + Math.cos(st.facing) * 0.6)
+        burst('stone', tmp.v, 0, 0, true, tmp.v.y)
+      }
+      if (u0 < 0.5 && st.throwT >= 0.5 && st.rock.held) {
+        st.rock.held = false
+        const ro = st.rock
+        // aim ahead of a moving player
+        const lead = Math.min(0.9, dist / R.speed)
+        const tx = playerState.feet.x + playerState.velocity.x * lead * 0.7
+        const tz = playerState.feet.z + playerState.velocity.z * lead * 0.7
+        const ddx = tx - ro.pos.x
+        const ddz = tz - ro.pos.z
+        const flat = Math.hypot(ddx, ddz)
+        const tf = Math.max(0.35, flat / R.speed)
+        ro.floor = playerState.feet.y
+        ro.vel.set(ddx / tf, (playerState.feet.y + 0.3 - ro.pos.y + 0.5 * ROCK_G * tf * tf) / tf, ddz / tf)
+        ro.spin = 8
+        addTrauma(0.12)
+      }
+      if (st.throwT >= 1) {
+        st.throwT = -1
+        st.rockCd = R.cooldown * (0.8 + Math.random() * 0.4)
+        st.cooldown = Math.max(st.cooldown, 0.6)
+      }
     } else if (dist < AGGRO && !st.off.has('head')) {
       // shamble toward the player, turning slowly; swing when close
       st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * 2.2)
       st.cooldown = Math.max(0, st.cooldown - dt)
-      if (dist < def.reach && st.cooldown === 0 && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.6) {
+      st.rockCd = Math.max(0, st.rockCd - dt)
+      st.chargeCd = Math.max(0, st.chargeCd - dt)
+      const R = def.rock
+      const C = def.charge
+      if (C && st.chargeCd === 0 && dist > C.min && dist < C.max && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.7 && playerState.stun === 0) {
+        st.screamT = 0
+      } else if (R && st.rockCd === 0 && !st.rock.live && dist > R.min && dist < R.max && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.5 && !st.off.has('armR')) {
+        st.throwT = 0
+      } else if (dist < def.reach && st.cooldown === 0 && Math.abs(wrapAngle(toPlayer - st.facing)) < 0.6) {
         st.attackT = 0
       } else if (dist > def.reach * 0.75) {
         // surge and stall with the lurch, so a group never moves in lockstep
         const surge = 0.75 + 0.35 * Math.sin(gameLoop.simTime * 2.4 + counterPhase(st.id))
-        vx = Math.sin(st.facing) * def.speed * surge
-        vz = Math.cos(st.facing) * def.speed * surge
+        // a stunned player draws the horde in fast
+        const hunger = playerState.stun > 0 ? 1.45 : 1
+        vx = Math.sin(st.facing) * def.speed * surge * hunger
+        vz = Math.cos(st.facing) * def.speed * surge * hunger
       }
     }
 
@@ -359,7 +525,8 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     const frozen = gameLoop.isFrozen(st.id)
     anim.frozen = frozen
     anim.speed = st.speed
-    anim.attack = st.attackT
+    anim.attack = st.throwT >= 0 ? st.throwT : st.attackT
+    anim.roar = st.screamT
     anim.hit = st.hitT
     anim.dead = st.deadT
     anim.down = st.air ? 0.2 + Math.min(0.5, st.airT) : st.downT < 0 ? -1 : st.downT < 1.2 ? Math.min(1, 0.7 + st.downT) : 1 + (st.downT - 1.2)
@@ -369,15 +536,68 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
       const rt = built.animator.rt
       built.swordHolder.quaternion.copy(tmp.q.copy(rt.model['hand.R']).invert()).multiply(rt.handSlotR).multiply(SOCKET_FIX)
     }
+    const ro = st.rock
+    const rm = rockMesh.current
+    if (rm && def.rock) {
+      rm.visible = ro.live
+      if (ro.held) {
+        // in the fists, raised overhead with the heave
+        built.rigged.bones['hand.R'].getWorldPosition(tmp.v)
+        built.rigged.bones['hand.L'].getWorldPosition(tmp.s)
+        ro.pos.addVectors(tmp.v, tmp.s).multiplyScalar(0.5)
+        ro.pos.y += def.rock.size * 0.6
+      } else if (ro.live && !frozen) {
+        ro.vel.y -= ROCK_G * dt
+        ro.pos.addScaledVector(ro.vel, dt)
+        rm.rotation.x += ro.spin * dt
+        rm.rotation.z += ro.spin * 0.6 * dt
+        const pd = Math.hypot(ro.pos.x - playerState.position.x, ro.pos.z - playerState.position.z)
+        const hitBody = pd < 0.55 && Math.abs(ro.pos.y - playerState.position.y) < 0.7
+        if (ro.pos.y <= ro.floor + def.rock.size * 0.5 || hitBody) {
+          // smash: the rock bursts into chips and shoves whoever is near
+          ro.live = false
+          const floor = ro.floor
+          tmp.v.set(ro.pos.x, Math.max(ro.pos.y, floor), ro.pos.z)
+          burst('stone', tmp.v, 0, 0, true, floor)
+          burst('stone', tmp.v, ro.vel.x * 0.05, ro.vel.z * 0.05, true, floor)
+          events.emit('shockRing', { position: { x: ro.pos.x, y: floor, z: ro.pos.z }, radius: 1.3, life: 0.25 })
+          const fx = playerState.feet.x - ro.pos.x
+          const fz = playerState.feet.z - ro.pos.z
+          const fd = Math.hypot(fx, fz)
+          addTrauma(0.35 * MathUtils.clamp(1 - fd / 8, 0, 1))
+          if (fd < 1.2 && !playerState.invulnerable && !playerState.dodging) {
+            const l = Math.max(fd, 1e-3)
+            playerState.hitBy = { dirX: fd > 1e-3 ? fx / l : ro.vel.x / (Math.hypot(ro.vel.x, ro.vel.z) || 1), dirZ: fd > 1e-3 ? fz / l : ro.vel.z / (Math.hypot(ro.vel.x, ro.vel.z) || 1), force: def.rock.force, damage: def.rock.damage, stun: def.rock.stun }
+          }
+        }
+      }
+      rm.position.copy(ro.pos)
+    }
     if (!frozen) {
       st.flash = Math.max(0, st.flash - dt * 9)
       st.squash = Math.max(0, st.squash - dt * 8)
     }
     built.mat.emissiveIntensity = st.flash * 0.7
+    if (built.eyes && def.eyes) {
+      // eyes flare with the scream and burn hot through the charge; die out with the body
+      const flare = st.screamT >= 0 ? 1 + 1.6 * Math.sin(Math.min(1, st.screamT * 1.6) * Math.PI * 0.5) : st.chargeT >= 0 ? 1.8 : 1
+      const flick = 0.85 + 0.15 * Math.sin(gameLoop.simTime * 13 + counterPhase(st.id))
+      const on = st.hp > 0 && st.riseT !== -2 ? 1 : 0
+      for (const sp of built.eyes.sprites) sp.scale.setScalar(def.eyes.size * flare * on)
+      built.eyes.mat.opacity = flick
+    }
     const g = visual.current
     if (g) {
-      g.rotation.y = st.facing
-      const sinkY = st.deadT > 4 ? -Math.min(1, (st.deadT - 4) / 2) * def.height * 0.6 : 0
+      // facing lives on the tilt group, so leans and tumbles are relative to the body
+      g.rotation.y = 0
+      let sinkY = st.deadT > 4 ? -Math.min(1, (st.deadT - 4) / 2) * def.height * 0.6 : 0
+      if (st.riseT === -2) sinkY = -def.height * 1.2
+      else if (st.riseT >= 0) {
+        // lurches up in heaves, not a smooth lift
+        const u = Math.min(1, st.riseT / RISE_TIME)
+        const heave = u + Math.sin(u * Math.PI * 3) * 0.06 * (1 - u)
+        sinkY = -(1 - Math.min(1, heave)) * def.height * 1.05
+      }
       g.position.y = -def.height * 0.5 + built.animator.root.bob + sinkY
       const sq = Math.sin(st.squash * Math.PI) * 0.1
       g.scale.set(def.height * (1 + sq * 0.5), def.height * (1 - sq), def.height * (1 + sq * 0.5))
@@ -386,7 +606,9 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
     if (tg) {
       // the lurch, and a backward tumble while thrown
       const tumble = st.air ? -Math.min(1.3, st.airT * 5) : 0
-      tg.rotation.set(tumble, 0, built.animator.root.lean, 'YXZ')
+      // head down, leaning into the charge
+      const lean = st.chargeT >= 0 ? 0.35 : 0
+      tg.rotation.set(tumble + lean, st.facing, built.animator.root.lean, 'YXZ')
     }
 
     // severed parts: fly, bounce, lie, sink away
@@ -438,6 +660,7 @@ export function Zombie({ def, spawn, rotY = 0 }: { def: ZombieDef; spawn: [numbe
         </group>
       </RigidBody>
       <group ref={scene} />
+      {def.rock && <mesh ref={rockMesh} geometry={rockGeo} material={rockMat} scale={def.rock.size} castShadow visible={false} />}
     </>
   )
 }

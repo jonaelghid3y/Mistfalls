@@ -15,7 +15,7 @@
 | Fråga | Beslut |
 |---|---|
 | Huvudperson | En fast figur nu, kanske en till senare |
-| Blod | Mörkt blod på zombies |
+| Blod | Grönt blod på zombies (ändrat från mörkt, 2026-11-30) |
 | Språk i spelet | Engelska |
 | Vem bygger assets och bana | Claude bygger allt, Jonael granskar |
 | Tripo-licens | Kommersiell |

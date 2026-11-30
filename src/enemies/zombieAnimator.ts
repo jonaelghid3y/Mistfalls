@@ -43,6 +43,8 @@ export interface ZombieAnimIn {
   /** Knocked down: 0..1 = falling/lying, then 1..2 getting back up; -1 when standing. */
   down: number
   frozen: boolean
+  /** 0..1 through a scream (head thrown back, arms flung wide), or -1. */
+  roar?: number
 }
 
 const CLIP = { idle: 'Idle', walk: 'Walking_A', hit: 'Hit_A', death: 'Death_A' }
@@ -159,6 +161,15 @@ export class ZombieAnimator {
     }
     reach('upperArm.L', st.reachL, 1)
     reach('upperArm.R', st.reachR, -1)
+    const roar = a.roar !== undefined && a.roar >= 0 ? Math.sin(Math.min(1, a.roar / 0.85) * Math.PI * 0.5) * (1 - Math.max(0, (a.roar - 0.85) / 0.15)) : 0
+    if (roar > 0) {
+      // the scream: rear up, head thrown back and shaking, arms flung wide
+      const shake = Math.sin(this.time * 55) * 0.06 * roar
+      this.mul('chest', -0.3 * roar, 0, 0)
+      this.mul('head', -0.6 * roar + shake, shake, 0)
+      this.mul('upperArm.L', -0.3 * roar, 0, 0.9 * roar)
+      this.mul('upperArm.R', -0.3 * roar, 0, -0.9 * roar)
+    }
     if (st.reachL > 0) this.mul('foreArm.L', -0.25 * sh, 0, 0)
     if (st.reachR > 0) this.mul('foreArm.R', -0.25 * sh, 0, 0)
     // the dragged foot: that leg barely lifts, toe scrapes the street

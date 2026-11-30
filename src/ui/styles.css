@@ -147,49 +147,126 @@ canvas {
   }
 }
 
-/* ---- skill slots (Q / E / R) ---- */
-.skillbar {
+/* ---- skill runes (Q / E / R) ---- */
+.runes {
   position: fixed;
-  bottom: 22px;
+  bottom: 26px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  gap: 10px;
+  align-items: flex-end;
+  gap: 18px;
   pointer-events: none;
   z-index: 5;
 }
-.skill {
+.rune {
   --cd: 0;
+  --glow: 168, 132, 255;
   position: relative;
-  width: 64px;
-  height: 64px;
-  border-radius: 12px;
-  background: rgba(20, 16, 30, 0.72);
-  border: 1px solid rgba(190, 170, 255, 0.25);
+  width: 66px;
+  height: 66px;
+}
+.rune--sunder {
+  --glow: 255, 150, 210;
+  width: 80px;
+  height: 80px;
+}
+/* the magic ring: lit for the charged part, a bright mote at the leading edge */
+.rune__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(var(--glow), 0.95) 0turn,
+    rgba(var(--glow), 0.95) calc((1 - var(--cd)) * 1turn),
+    rgba(255, 255, 255, 0.08) calc((1 - var(--cd)) * 1turn)
+  );
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%, #000 70%, transparent 72%);
+  mask: radial-gradient(circle, transparent 62%, #000 64%, #000 70%, transparent 72%);
+  filter: drop-shadow(0 0 6px rgba(var(--glow), 0.8));
+}
+.rune__core {
+  position: absolute;
+  inset: 13%;
+  border-radius: 50%;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  color: #d9d2f0;
-  font: 600 11px/1 system-ui, sans-serif;
+  background: radial-gradient(circle at 50% 35%, rgba(70, 48, 120, 0.92), rgba(14, 9, 26, 0.95) 70%);
+  box-shadow: inset 0 0 12px rgba(var(--glow), 0.35), 0 4px 14px rgba(0, 0, 0, 0.6);
   overflow: hidden;
 }
-.skill::after {
+.rune__icon {
+  width: 56%;
+  height: 56%;
+  color: rgb(var(--glow));
+  opacity: 0.35;
+  filter: drop-shadow(0 0 4px rgba(var(--glow), 0.9));
+  transition: opacity 0.2s, transform 0.2s;
+}
+.rune--ready .rune__icon {
+  opacity: 1;
+  color: #fff;
+}
+.rune__cd {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font: 700 20px/1 Georgia, 'Times New Roman', serif;
+  text-shadow: 0 0 8px rgba(var(--glow), 1), 0 2px 2px #000;
+}
+.rune__key {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 20px;
+  height: 20px;
+  transform: translateX(-50%) rotate(45deg);
+  background: linear-gradient(135deg, #2a1c48, #120b20);
+  border: 1px solid rgba(var(--glow), 0.8);
+  box-shadow: 0 0 8px rgba(var(--glow), 0.6);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rune__key span {
+  transform: rotate(-45deg);
+  font: 700 11px/1 system-ui, sans-serif;
+}
+.rune--ready .rune__core {
+  animation: rune-pulse 2.4s ease-in-out infinite;
+}
+@keyframes rune-pulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 12px rgba(var(--glow), 0.35), 0 0 10px rgba(var(--glow), 0.25);
+  }
+  50% {
+    box-shadow: inset 0 0 18px rgba(var(--glow), 0.6), 0 0 22px rgba(var(--glow), 0.55);
+  }
+}
+.rune--burst::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(5, 3, 10, 0.7);
-  transform-origin: bottom;
-  transform: scaleY(var(--cd));
+  border-radius: 50%;
+  border: 2px solid rgba(var(--glow), 1);
+  animation: rune-burst 0.5s ease-out forwards;
 }
-.skill kbd {
-  font: 700 16px/1 system-ui, sans-serif;
-  color: #fff;
-}
-.skill--ready {
-  border-color: rgba(200, 180, 255, 0.7);
-  box-shadow: 0 0 14px rgba(160, 130, 255, 0.35);
+@keyframes rune-burst {
+  0% {
+    transform: scale(0.8);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
 }
 
 /* ---- cinematic screen effects ---- */
@@ -212,3 +289,115 @@ canvas {
 .sfx-dark {
   background: radial-gradient(ellipse at 50% 60%, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.92) 75%);
 }
+
+/* ---- hearts, stun, hurt ---- */
+.hearts {
+  position: fixed;
+  top: 18px;
+  left: 18px;
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 5;
+}
+.heart {
+  width: 30px;
+  height: 27px;
+  position: relative;
+  /* a heart: two lobes and a point, drawn with a mask so the fill can be halved */
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 29'%3E%3Cpath d='M16 29 2.6 15.6A8.2 8.2 0 0 1 16 4.3a8.2 8.2 0 0 1 13.4 11.3Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 29'%3E%3Cpath d='M16 29 2.6 15.6A8.2 8.2 0 0 1 16 4.3a8.2 8.2 0 0 1 13.4 11.3Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  background: rgba(40, 20, 30, 0.75);
+  filter: drop-shadow(0 0 4px rgba(255, 60, 80, 0.35));
+}
+.heart::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #ff5d6c, #c4142f);
+  transform-origin: left;
+  transform: scaleX(1);
+  transition: transform 0.15s ease-out;
+}
+.heart[data-fill='1']::before {
+  transform: scaleX(0.5);
+}
+.heart[data-fill='0']::before {
+  transform: scaleX(0);
+}
+.heart--hit {
+  animation: heart-hit 0.35s ease-out;
+}
+@keyframes heart-hit {
+  0% {
+    transform: scale(1.45);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.stunbar {
+  position: fixed;
+  top: 60%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #ffe27a;
+  font: 800 18px/1 system-ui, sans-serif;
+  letter-spacing: 0.18em;
+  text-shadow: 0 0 10px rgba(255, 200, 60, 0.7), 0 2px 0 #000;
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+  z-index: 6;
+}
+.stunbar__icon {
+  width: 34px;
+  height: 34px;
+  filter: drop-shadow(0 0 6px rgba(255, 200, 60, 0.9));
+  animation: stun-spin 1.2s linear infinite;
+}
+@keyframes stun-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.stunbar__track {
+  width: 140px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.stunbar__fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ffb347, #ffe27a);
+  box-shadow: 0 0 8px rgba(255, 210, 90, 0.9);
+  transform-origin: left;
+}
+.hurt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 55%, rgba(160, 0, 20, 0.65) 100%);
+}
+.died {
+  position: fixed;
+  top: 40%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: #e8d9ff;
+  font: 700 42px/1 Georgia, serif;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 18px rgba(120, 60, 200, 0.8);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+

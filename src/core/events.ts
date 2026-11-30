@@ -36,6 +36,13 @@ export interface GameEvents {
   footstep: { surface: string; position: Vec3Like; sprint: boolean }
   /** A bright cut line in the air (iaido dash, blink strikes, delayed cuts). */
   slashLine: { from: Vec3Like; to: Vec3Like; width: number; life: number }
+  /**
+   * A crescent of light swept round a swordsman along a cut. tilt rolls the cut plane about
+   * the forward axis (0 flat, ±0.6 diagonal); dir 1 cuts right-to-left, -1 left-to-right.
+   */
+  slashArc: { position: Vec3Like; facing: number; tilt: number; dir: 1 | -1; sweep: number; radius: number; life: number; sweepTime?: number }
+  /** Cracked, broken earth where something dug its way out of the ground. */
+  crater: { position: Vec3Like; radius: number }
   /** R: a giant slash wave leaves the blade. */
   sunderWave: { origin: Vec3Like; dirX: number; dirZ: number }
   /** A ground shockwave ring (heavy spin, kicks). */

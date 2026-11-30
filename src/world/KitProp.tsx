@@ -80,6 +80,8 @@ interface Cut {
 }
 
 let splitId = 0
+/** Kit materials whose cut shader has been compiled (once, at load, not mid-fight). */
+const warmed = new WeakSet<Material>()
 
 /**
  * A house that can be cut in half. Intact it is a normal static prop; once split, two copies
@@ -91,6 +93,15 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
   const id = useMemo(() => `house${splitId++}`, [])
   const cutRef = useRef<Cut | null>(null)
   const halves = [useRef<Group>(null), useRef<Group>(null)]
+  // compile the cut shader up front: compiling it on the first cut froze the game
+  const [warm, setWarm] = useState(() => !warmed.has(piece.material))
+  const warmMat = useMemo(() => (warm ? cutMaterial(piece.material, new Vector4(0, 1, 0, 1e4)) : null), [warm, piece.material])
+  const warmFrames = useRef(0)
+  useFrame(() => {
+    if (!warm) return
+    warmed.add(piece.material)
+    if (++warmFrames.current > 2) setWarm(false)
+  })
 
   useEffect(() => {
     const r = Math.max(piece.size.x, piece.size.z) * scale * 0.5
@@ -231,6 +242,7 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
       <RigidBody type="fixed" colliders={false} position={pos} rotation={[0, rotY, 0]}>
         {solid > 0 && <CuboidCollider args={[sx * solid, sy * solidH, sz * solid]} position={[0, sy * solidH, 0]} />}
         <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+        {warmMat && <mesh geometry={piece.geometry} material={warmMat} scale={0.001} position={[0, -60, 0]} frustumCulled={false} receiveShadow />}
       </RigidBody>
     )
   }

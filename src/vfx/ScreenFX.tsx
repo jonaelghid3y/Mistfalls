@@ -38,8 +38,9 @@ export function FlashLight() {
     // lightning flickers: two or three pulses inside the fade
     const flick = v > 0 ? 0.6 + 0.4 * Math.sign(Math.sin(screenFx.light.t * 70)) : 0
     l.intensity = v * flick * 900
-    l.visible = v > 0
+    // never toggle visibility: a light appearing changes the light count and recompiles
+    // every material in the scene (a long hitch on every R slam and house cut)
     l.position.copy(screenFx.light.pos)
   })
-  return <pointLight ref={ref} color="#cfd8ff" distance={60} decay={1.6} visible={false} />
+  return <pointLight ref={ref} color="#cfd8ff" distance={60} decay={1.6} intensity={0} />
 }

@@ -97,7 +97,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       prevFacing: spawnFacing,
       grounded: true,
       airTime: 0,
-      mode: 'move' as 'move' | 'dodge' | 'attack' | 'charge' | 'blink',
+      mode: 'move' as 'move' | 'dodge' | 'attack' | 'charge' | 'blink' | 'stunned',
       attack: null as AttackClip | null,
       attackT: 0,
       attackPower: 1,
@@ -105,6 +105,10 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       swung: false,
       blasted: false,
       impacted: false,
+      arced: false,
+      dashed: false,
+      blinkBoom: false,
+      regen: 0,
       hitIds: new Set<string>(),
       charge: 0,
       chargeT: 0,
@@ -188,12 +192,20 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     s.swung = false
     s.blasted = false
     s.impacted = false
+    s.arced = false
+    s.dashed = false
     s.hitIds.clear()
     let f = moving ? facingFromDir(wishX, wishZ) : s.facing
     const assist = assistFacing(s.pos, f, 60, clip.range + 1)
     if (assist !== null) f = assist
     s.facing = f
     if (id !== 'runSlash' && id !== 'flyKick') s.vel.multiplyScalar(0.2)
+    if (clip.dash) {
+      // the heavy's dash: a snap of light and a push-in as it launches
+      s.dashFrom.copy(s.pos)
+      flash(0.18, 0.08)
+      cameraState.zoom = -7
+    }
   }
 
   const startDodge = (wishX: number, wishZ: number, moving: boolean) => {
@@ -254,6 +266,11 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     s.attack = null
     s.blinkI = 0
     s.blinkT = SKILLS.blink.step // first hop on this step
+    s.blinkBoom = false
+    // the world holds its breath: a snap, the screen dims, the camera pulls in
+    impactFrame(0.05)
+    flash(0.25, 0.1)
+    if (s.chain.length) darken(0.6, 1.4)
     s.vel.set(0, 0, 0)
     s.vy = 0
     skillCooldown.blink = SKILLS.blink.cooldown
@@ -298,6 +315,24 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
 
     const prevVx = s.vel.x
     const prevVz = s.vel.z
+    playerState.hurtT += dt
+    // slow mend when left alone for a while
+    if (playerState.hurtT > 5 && playerState.health < playerState.healthMax && playerState.health > 0) {
+      s.regen += dt
+      if (s.regen >= 4) {
+        s.regen = 0
+        playerState.health++
+      }
+    } else s.regen = 0
+
+    // ---- stunned: reeling, can't act; the horde closes in ----
+    if (s.mode === 'stunned') {
+      playerState.stun = Math.max(0, playerState.stun - dt)
+      const k = approachFactor(dt, 0.25)
+      s.vel.x -= s.vel.x * k
+      s.vel.z -= s.vel.z * k
+      if (playerState.stun === 0) s.mode = 'move'
+    }
 
     // ---- roll ----
     if (s.mode === 'dodge') {
@@ -449,16 +484,49 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
             width: 0.45,
             life: 0.4,
           })
-          hitTarget(h, { damage: B.damage, knockback: 4, lift: 0.3, heavy: true, hitStopMs: 60, cut: s.blinkI === s.chain.length - 1 }, from.x, from.z)
+          hitTarget(h, { damage: B.damage, knockback: 4, lift: 0.3, heavy: true, hitStopMs: 60 }, from.x, from.z)
           addTrauma(0.15)
+          cameraState.zoom = -5
+          flash(0.12, 0.05)
+          // the blade's crescent where we come out of the blink, alternating sides
+          events.emit('slashArc', {
+            position: { x: s.pos.x, y: s.pos.y + 0.1, z: s.pos.z },
+            facing: s.facing + Math.PI,
+            tilt: sd * 0.5,
+            dir: sd > 0 ? 1 : -1,
+            sweep: 170,
+            radius: 1.5,
+            life: 0.28,
+            sweepTime: 0.05,
+          })
         }
         s.blinkAnim = s.blinkI
         s.blinkI++
-        if (s.blinkI === s.chain.length && s.chain.length > 1) {
-          impactFrame(0.05)
-          flash(0.3, 0.15)
+      } else if (s.blinkI >= Math.max(1, s.chain.length) && s.chain.length && !s.blinkBoom && s.blinkT >= B.boomAt) {
+        // the pause, then every cut lands at once: each enemy bursts along its cuts
+        s.blinkBoom = true
+        darken(0, 0.01)
+        impactFrame(0.08)
+        flash(0.55, 0.22)
+        addTrauma(0.45)
+        cameraState.zoom = 8
+        const seen = new Set<string>()
+        for (const h of s.chain) {
+          if (seen.has(h.id) || !h.alive()) continue
+          seen.add(h.id)
+          h.position(tmp.tp)
+          for (const k of [1, -1]) {
+            events.emit('slashLine', {
+              from: { x: tmp.tp.x - 0.9 * k, y: tmp.tp.y + 0.75, z: tmp.tp.z - 0.4 },
+              to: { x: tmp.tp.x + 0.9 * k, y: tmp.tp.y - 0.45, z: tmp.tp.z + 0.4 },
+              width: 0.8,
+              life: 0.55,
+            })
+          }
+          events.emit('shockRing', { position: { x: tmp.tp.x, y: tmp.tp.y - 0.4, z: tmp.tp.z }, radius: 1.6, life: 0.3 })
+          hitTarget(h, { damage: B.damage, knockback: 7, lift: 0.45, heavy: true, hitStopMs: 90, cut: true }, s.pos.x, s.pos.z)
         }
-      } else if (s.blinkI >= Math.max(1, s.chain.length) && (s.blinkT >= B.finish || moving)) {
+      } else if (s.blinkI >= Math.max(1, s.chain.length) && (s.blinkBoom || !s.chain.length) && (s.blinkT >= (s.chain.length ? B.finish : 0.18) || moving)) {
         // straight back to running: carry some speed out of the last blink
         s.mode = 'move'
         s.vel.set(Math.sin(s.facing) * t.runSpeed * 0.6, 0, Math.cos(s.facing) * t.runSpeed * 0.6)
@@ -611,12 +679,44 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         const fz = Math.cos(s.facing)
         if (u >= clip.lungeStart && u < clip.lungeEnd && win > 0) {
           const sp = clip.lunge / win
-          s.vel.x = fx * sp
-          s.vel.z = fz * sp
+          if (clip.dash) {
+            // dash straight through the crowd (walls still stop it)
+            s.vel.set(0, 0, 0)
+            ghostMove(fx * sp * dt, fz * sp * dt)
+            s.ghost = true
+          } else {
+            s.vel.x = fx * sp
+            s.vel.z = fz * sp
+          }
         } else {
           const k = approachFactor(dt, 0.08)
           s.vel.x -= s.vel.x * k
           s.vel.z -= s.vel.z * k
+        }
+        if (clip.dash && !s.dashed && u >= clip.lungeEnd) {
+          s.dashed = true
+          s.ghost = false
+          events.emit('slashLine', {
+            from: { x: s.dashFrom.x, y: s.dashFrom.y - 0.15, z: s.dashFrom.z },
+            to: { x: s.pos.x, y: s.pos.y - 0.15, z: s.pos.z },
+            width: 0.8,
+            life: 0.4,
+          })
+        }
+        const ca = clip.cutArc
+        if (ca && !s.arced && u >= ca.at) {
+          s.arced = true
+          const pw = clip.id === 'heavy' ? Math.min(1.2, 0.85 + s.attackPower * 0.25) : 1
+          events.emit('slashArc', {
+            position: { x: s.pos.x, y: s.pos.y + (ca.y ?? 0), z: s.pos.z },
+            facing: s.facing,
+            tilt: ca.tilt,
+            dir: ca.dir,
+            sweep: ca.sweep,
+            radius: ca.radius * pw,
+            life: ca.life,
+            sweepTime: ca.sweepTime,
+          })
         }
         if (!s.swung && u >= clip.hitStart - 0.08) {
           s.swung = true
@@ -722,7 +822,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     }
     s.skid = Math.max(0, s.skid - dt * 4)
 
-    // ---- enemy blows: a shove and a jolt (no health yet) ----
+    // ---- enemy blows: shove, jolt, damage, maybe a stun ----
     const hb = playerState.hitBy
     if (hb) {
       playerState.hitBy = null
@@ -730,6 +830,29 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         s.vel.x += hb.dirX * hb.force
         s.vel.z += hb.dirZ * hb.force
         addTrauma(0.3)
+        playerState.health = Math.max(0, playerState.health - (hb.damage ?? 1))
+        playerState.hurtT = 0
+        if (hb.stun && hb.stun > 0) {
+          // knocked senseless: drop whatever we were doing
+          s.mode = 'stunned'
+          s.attack = null
+          s.charge = 0
+          playerState.stun = Math.max(playerState.stun, hb.stun)
+          playerState.stunMax = playerState.stun
+        }
+        if (playerState.health === 0) {
+          // down: back to the start with full health
+          playerState.deaths++
+          playerState.health = playerState.healthMax
+          playerState.stun = 0
+          s.mode = 'move'
+          s.attack = null
+          s.pos.copy(s.spawn)
+          s.prev.copy(s.spawn)
+          s.vel.set(0, 0, 0)
+          s.vy = 0
+          flash(0.6, 0.4)
+        }
       }
     }
 

@@ -12,6 +12,9 @@ export function Lamp({ pos, rotY = 0, flickerSeed = 0 }: { pos: [number, number,
     // mostly steady, with the odd stutter like a dying flame
     let f = 0.9 + Math.sin(t * 7.3) * 0.04 + Math.sin(t * 23.1) * 0.03
     if (Math.sin(t * 0.7) > 0.96) f *= 0.4 + 0.6 * Math.abs(Math.sin(t * 40))
+    // now and then it gutters out completely for a breath, then sputters back
+    const dark = Math.sin(t * 0.23 + flickerSeed * 2.1)
+    if (dark > 0.985) f *= Math.abs(Math.sin(t * 55)) > 0.8 ? 0.5 : 0.02
     if (light.current) light.current.intensity = 9 * f
     if (bulb.current) (bulb.current.material as MeshStandardMaterial).emissiveIntensity = 6 * f
   })

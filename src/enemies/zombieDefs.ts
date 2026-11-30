@@ -35,6 +35,14 @@ export interface ZombieDef {
   attackTime: number
   attackHitAt: number
   style: ShambleStyle
+  /** Damage of its blow, in half hearts (the player has 12). */
+  damage: number
+  /** Screams, then charges headlong at the player (knight). Stuns on contact. */
+  charge?: { min: number; max: number; cooldown: number; scream: number; speed: number; time: number; force: number; damage: number; stun: number }
+  /** Glowing eyes, in rest model space (height 1): x offset of each eye, y, z, glow size. */
+  eyes?: { x: number; y: number; z: number; size: number; color: string }
+  /** Hurls a rock at a player who keeps their distance (brute). */
+  rock?: { min: number; max: number; cooldown: number; speed: number; force: number; size: number; damage: number; stun: number }
 }
 
 export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
@@ -49,6 +57,7 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     speed: 1.5,
     knockScale: 1,
     force: 5,
+    damage: 1,
     reach: 0.95,
     attackTime: 1.1,
     attackHitAt: 0.5,
@@ -71,6 +80,9 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     // armour: heavy, hard to throw
     knockScale: 0.45,
     force: 6.5,
+    damage: 2,
+    charge: { min: 3.5, max: 10, cooldown: 7, scream: 0.9, speed: 6.5, time: 1.3, force: 11, damage: 2, stun: 1.0 },
+    eyes: { x: 0.075, y: 0.66, z: 0.2, size: 0.09, color: '#ff3a1a' },
     reach: 1.25,
     attackTime: 1.25,
     attackHitAt: 0.52,
@@ -92,6 +104,8 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     reach: 1.9,
     attackTime: 1.9,
     attackHitAt: 0.52,
+    damage: 2,
+    rock: { min: 4, max: 13, cooldown: 5, speed: 12, force: 9, size: 0.32, damage: 2, stun: 1.4 },
     // long ogre arms hang from its own pose; the human clips only nudge them
     style: { walkRate: 0.5, stride: 1.0, reachL: 0, reachR: 0, hunch: 0.1, sway: 0.2, limp: 1, attackClip: '2H_Melee_Attack_Chop', restPull: 0.75, loll: 0.35 },
   },
