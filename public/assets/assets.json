@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-30T20:20:57.037Z",
-  "totalBytes": 24431524,
+  "generatedAt": "2026-11-30T20:37:05.059Z",
+  "totalBytes": 25704077,
   "assets": [
     {
       "url": "/assets/anims/kaykit_humanoid.glb",
@@ -105,7 +105,7 @@
     },
     {
       "url": "/assets/models/levels/trees.glb",
-      "bytes": 1086772,
+      "bytes": 1366732,
       "kind": "model"
     },
     {
@@ -115,7 +115,7 @@
     },
     {
       "url": "/assets/models/levels/willow.glb",
-      "bytes": 1109052,
+      "bytes": 1321728,
       "kind": "model"
     },
     {
@@ -166,6 +166,31 @@
     {
       "url": "/assets/textures/ground/mossy_cobblestone_rough.webp",
       "bytes": 89666,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_birch.png",
+      "bytes": 84545,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_dead.png",
+      "bytes": 96177,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_fir.png",
+      "bytes": 125232,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_oak.png",
+      "bytes": 105939,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_willow.png",
+      "bytes": 368024,
       "kind": "texture"
     }
   ]

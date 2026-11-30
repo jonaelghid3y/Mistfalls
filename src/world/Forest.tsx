@@ -16,12 +16,17 @@ import {
   Float32BufferAttribute,
   InstancedMesh,
   Matrix4,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  PlaneGeometry,
+  SRGBColorSpace,
+  TextureLoader,
   Quaternion,
   Vector3,
 } from 'three'
 import { WALL_GROUPS } from './groups'
+import { pub } from '../core/paths'
 import { KITS, addWindowGlow, useKit } from './kit'
 import { BOUNDS, BRIDGE, JETTY, LANDMARKS, cliffZ, inWater, onDeck, rng, terrainHeight, walkDist, riverAt } from './level'
 
@@ -111,9 +116,9 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
     const crow = z < -28 && z > -52 && x > -40 && x < 14
     const u = r()
     // a living, enchanted wood: only the odd dead tree, a few more along Kråkstigen
-    if (crow) return u < 0.22 ? 'dead' : u < 0.55 ? 'birch' : u < 0.8 ? 'fir' : 'oak'
-    if (x < -38 && z < -15) return u < 0.3 ? 'fir' : u < 0.68 ? 'oak' : u < 0.98 ? 'birch' : 'dead'
-    return u < 0.5 ? 'fir' : u < 0.75 ? 'oak' : u < 0.97 ? 'birch' : 'dead'
+    if (crow) return u < 0.2 ? 'dead' : u < 0.8 ? 'fir' : u < 0.9 ? 'birch' : 'oak'
+    if (x < -38 && z < -15) return u < 0.6 ? 'fir' : u < 0.8 ? 'oak' : u < 0.97 ? 'birch' : 'dead'
+    return u < 0.78 ? 'fir' : u < 0.88 ? 'oak' : u < 0.98 ? 'birch' : 'dead'
   }
   const add = (x: number, z: number, edge: boolean) => {
     const wd = walkDist(x, z)
@@ -130,7 +135,7 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
     // the far forest thins out (the fog covers it anyway)
     if (!edge && wd > 14 && r() < 0.45) return
     // purple weeping willows stand where you'll see them: by the paths and clearings
-    const kind = wd > 3.5 && wd < 10 && !edge && r() < 0.25 ? 'willow' : pick(x, z)
+    const kind = wd > 3.5 && wd < 12 && !edge && r() < 0.4 ? 'willow' : pick(x, z)
     out.push({ kind, x, y: terrainHeight(x, z) - 0.25, z, rot: r() * Math.PI * 2, s: 0.8 + r() * 0.65 + (edge ? 0 : Math.min(0.35, wd * 0.02)) })
   }
   // a jittered grid fills the forest
@@ -199,7 +204,7 @@ function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }, orbs
       if (orbs)
         sh.fragmentShader = sh.fragmentShader.replace(
           '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\n{ float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); totalEmissiveRadiance += vec3(1.0, 0.92, 1.0) * smoothstep(0.6, 0.85, lum) * 2.2 + diffuseColor.rgb * 0.12; }',
+          '#include <emissivemap_fragment>\n{ float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); totalEmissiveRadiance += vec3(1.0, 0.92, 1.0) * smoothstep(0.6, 0.85, lum) * 1.4 + diffuseColor.rgb * 0.12; }',
         )
       // trees between the camera and the player dissolve (dithered), so the narrow forest
       // paths never turn into a screen full of bark
@@ -217,6 +222,48 @@ function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }, orbs
     orbs ? 'kit-glow-wind-orbs' : 'kit-glow-wind',
   )
   return m
+}
+
+/** Width/height of each kind's impostor picture (public/assets/textures/impostor_<kind>.png). */
+const IMPOSTOR: Record<Exclude<Kind, 'rock'>, number> = { willow: 1.0098, fir: 0.522, oak: 0.622, birch: 0.6123, dead: 0.555 }
+
+/**
+ * Far trees are impostors: one quad per tree with a picture of the full-detail tree, turned
+ * to face the camera about its trunk. A willow's hanging strands (and every tree's bark and
+ * needles) can't be simplified far enough without turning to mush, but past NEAR in the
+ * fog a picture is indistinguishable, and it costs two triangles.
+ */
+function impostor(kind: Exclude<Kind, 'rock'>, heightUnits: number) {
+  const tex = new TextureLoader().load(pub(`/assets/textures/impostor_${kind}.png`))
+  tex.colorSpace = SRGBColorSpace
+  tex.anisotropy = 4
+  const h = heightUnits
+  const geo = new PlaneGeometry(h * IMPOSTOR[kind], h).translate(0, h / 2, 0)
+  const mat = new MeshBasicMaterial({ map: tex, alphaTest: 0.45 })
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace(
+      '#include <project_vertex>',
+      `vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+      float sc = length(vec3(instanceMatrix[0][0], instanceMatrix[0][1], instanceMatrix[0][2]));
+      vec2 tc = normalize(cameraPosition.xz - ip.xz + 1e-4);
+      vec3 world = ip + vec3(tc.y, 0.0, -tc.x) * transformed.x * sc + vec3(0.0, transformed.y * sc, 0.0);
+      vec4 mvPosition = viewMatrix * vec4(world, 1.0);
+      gl_Position = projectionMatrix * mvPosition;`,
+    )
+    // the same teal-lilac leaves as the lit trees, dimmed to the moonlit night; a willow's
+    // little light orbs keep shining
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      { vec3 c = diffuseColor.rgb;
+        float leaf = smoothstep(0.015, 0.08, c.g - max(c.r, c.b * 0.85));
+        float l = dot(c, vec3(0.3, 0.59, 0.11));
+        c = mix(c, l * vec3(0.5, 0.56, 0.84) * 1.6, leaf * 0.75);
+        diffuseColor.rgb = c * vec3(0.3, 0.3, 0.38) + ${kind === 'willow' ? 'vec3(1.0, 0.92, 1.0) * smoothstep(0.62, 0.85, l) * 1.2' : 'vec3(0.0)'}; }`,
+    )
+  }
+  mat.customProgramCacheKey = () => 'impostor-' + kind
+  return { geo, mat }
 }
 
 let dataCache: { boxes: ReturnType<typeof edgeCells>['boxes']; trees: Placed[] } | undefined
@@ -243,7 +290,7 @@ export function ForestWalls() {
 }
 
 /** Within this distance trees draw at full detail; beyond FAR they are left to the fog. */
-const NEAR = 14
+const NEAR = 12
 const FAR = 46
 
 interface KindSet {
@@ -273,7 +320,8 @@ export function ForestTrees() {
       const m = kind === 'willow' ? treeMaterial(piece.material as MeshStandardMaterial, uTime, true) : (mat ??= treeMaterial(piece.material as MeshStandardMaterial, uTime))
       const list = trees.filter((t) => t.kind === kind)
       const near = new InstancedMesh(piece.geometry, m, list.length)
-      const far = new InstancedMesh(piece.far ?? piece.geometry, m, list.length)
+      const imp = impostor(kind, piece.size.y)
+      const far = new InstancedMesh(imp.geo, imp.mat, list.length)
       for (const m of [near, far]) {
         m.count = 0
         m.frustumCulled = false
