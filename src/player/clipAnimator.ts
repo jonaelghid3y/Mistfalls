@@ -233,7 +233,7 @@ export class ClipAnimator {
       const p = (runAct.time / runAct.getClip().duration) * Math.PI * 2
       const s1 = Math.sin(p)
       // calm the clip down: small quick steps, arms tucked, no busy twisting
-      for (const b of ['thigh.L', 'thigh.R', 'shin.L', 'shin.R'] as const) this.amp(b, 1 - 0.25 * bodyW)
+      for (const b of ['thigh.L', 'thigh.R', 'shin.L', 'shin.R'] as const) this.amp(b, 1 + 0.1 * bodyW)
       for (const b of ['upperArm.L', 'foreArm.L'] as const) this.amp(b, 1 - 0.35 * bodyW)
       this.mulLocal('chest', 0, s1 * 0.06 * bodyW, 0)
       this.mulLocal('head', -0.06 * bodyW, -s1 * 0.04 * bodyW, 0)

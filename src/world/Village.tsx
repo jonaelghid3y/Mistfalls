@@ -10,6 +10,7 @@ import { Ground, type StreetShape } from './Ground'
 import { KitProp, type PropPlacement } from './KitProp'
 import { Breakable } from './Breakable'
 import { TrainingDummy } from './TrainingDummy'
+import { Zombies } from '../enemies/Zombies'
 import { Lamp } from './Lamp'
 import { Atmosphere } from './Atmosphere'
 
@@ -131,6 +132,8 @@ export function Village() {
       <TrainingDummy pos={[1.5, 0, 12.4]} rotY={-0.4} />
       <TrainingDummy pos={[-0.4, 0, 10.4]} />
       <TrainingDummy pos={[1.3, 0, 8.6]} rotY={0.8} />
+
+      <Zombies />
 
       {/* invisible boundary: the mist hides the edge */}
       <RigidBody type="fixed" colliders={false}>

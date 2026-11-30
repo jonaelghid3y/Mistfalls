@@ -84,7 +84,7 @@ export interface RigSpec {
   handRadius: number
   /** Hand centre offset from the hand joint (fists hang a bit below the wrist). */
   handCenter: [number, number, number]
-  /** Legs: below legY (blend legBlend). */
+  /** Legs: below legY (blend legBlend) the torso bones have no influence. */
   legY: number
   legBlend: number
 }
@@ -182,6 +182,9 @@ export function autoRig(geometry: BufferGeometry, material: Material | Material[
           if (g.minY !== undefined) gate *= smooth(g.minY - 0.004, g.minY + 0.004, y)
           if (g.maxY !== undefined) gate *= 1 - smooth(g.maxY - 0.004, g.maxY + 0.004, y)
         }
+        // below legY the legs own the mesh: the torso capsules (whose round bottoms reach
+        // far down) must not swallow the thighs, or only the feet would move
+        if (sg.name === 'hips' || sg.name === 'spine' || sg.name === 'chest') gate *= smooth(spec.legY - spec.legBlend, spec.legY + spec.legBlend, y)
         if (gate <= 0) continue
         const d = Math.max(0.004, segDist(tmpP, sg.a, sg.b) - sg.r)
         scores.push([sg.name, gate / Math.pow(d, spec.sharpness)])

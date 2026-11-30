@@ -1,0 +1,87 @@
+/**
+ * The three zombies Jonael made (Tripo): the boy (common, quick-ish), the knight (sword,
+ * tougher) and the brute (slow, heavy, hard to throw around).
+ */
+import type { Box3 } from 'three'
+import type { RigSpec } from '../player/autoRig'
+import { pub } from '../core/paths'
+import type { ShambleStyle } from './zombieAnimator'
+import type { PrepRules } from './zombieMesh'
+import { BOY_RIG, BRUTE_RIG, KNIGHT_RIG } from './zombieRigs'
+
+export type ZombieKind = 'boy' | 'knight' | 'brute'
+
+export interface ZombieDef {
+  kind: ZombieKind
+  url: string
+  rig: RigSpec
+  prep: PrepRules
+  /** Standing height in metres (the player is 1.1). */
+  height: number
+  /** Capsule radius, metres. */
+  radius: number
+  hp: number
+  /** Chase speed, m/s (the player runs 4.5). */
+  speed: number
+  /** How far knockback throws it (1 = normal, brute shrugs most of it off). */
+  knockScale: number
+  /** Reach of its swing, metres from its centre. */
+  reach: number
+  /** Attack timing: duration, and when the blow lands (0..1). */
+  attackTime: number
+  attackHitAt: number
+  style: ShambleStyle
+}
+
+export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
+  boy: {
+    kind: 'boy',
+    url: pub('/assets/models/enemies/zombie_boy.glb'),
+    rig: BOY_RIG,
+    prep: {},
+    height: 1.0,
+    radius: 0.3,
+    hp: 6,
+    speed: 1.5,
+    knockScale: 1,
+    reach: 0.95,
+    attackTime: 1.1,
+    attackHitAt: 0.5,
+    style: { walkRate: 0.7, stride: 0.9, reachL: 1.25, reachR: 1.1, hunch: 0.2, sway: 0.16, limp: 1, attackClip: '1H_Melee_Attack_Slice_Diagonal' },
+  },
+  knight: {
+    kind: 'knight',
+    url: pub('/assets/models/enemies/zombie_knight.glb'),
+    rig: KNIGHT_RIG,
+    prep: {
+      // the stone slab it stands on and the pebbles on it
+      drop: (b: Box3) => b.max.y < 0.045,
+      // the sword fused to the scene: becomes a prop in the right hand
+      prop: (b: Box3) => b.max.x < -0.185,
+    },
+    height: 1.05,
+    radius: 0.32,
+    hp: 10,
+    speed: 1.2,
+    knockScale: 0.8,
+    reach: 1.25,
+    attackTime: 1.25,
+    attackHitAt: 0.52,
+    style: { walkRate: 0.6, stride: 0.8, reachL: 1.15, reachR: 0, hunch: 0.15, sway: 0.12, limp: -1, attackClip: '1H_Melee_Attack_Chop' },
+  },
+  brute: {
+    kind: 'brute',
+    url: pub('/assets/models/enemies/zombie_brute.glb'),
+    rig: BRUTE_RIG,
+    prep: {},
+    height: 1.55,
+    radius: 0.5,
+    hp: 22,
+    speed: 0.95,
+    knockScale: 0.4,
+    reach: 1.5,
+    attackTime: 1.6,
+    attackHitAt: 0.5,
+    style: { walkRate: 0.5, stride: 1.0, reachL: 0.35, reachR: 0.35, hunch: 0.1, sway: 0.2, limp: 1, attackClip: '2H_Melee_Attack_Chop' },
+  },
+}
