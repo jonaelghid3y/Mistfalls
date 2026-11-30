@@ -89,6 +89,7 @@ export function Minimap() {
     cv.width = cv.height = SIZE * dpr
     const g = cv.getContext('2d')!
     let goal = 0
+    let placed = false // the hero sits at the origin until the level places them
     let raf = 0
     let base: HTMLCanvasElement | null = null
     // build the base map after the first frames so it never stalls the start
@@ -109,8 +110,9 @@ export function Minimap() {
       const sy = (x: number, z: number) => c - S * ((x - px) * fx + (z - pz) * fz)
 
       // advance the goal when reached
+      placed ||= px !== 0 || pz !== 0
       // (the way runs north, so walking past a goal counts as reaching it too)
-      for (let G = GOALS[goal]!; goal < GOALS.length - 1 && (Math.hypot(G.x - px, G.z - pz) < G.reach || pz < G.z - 4); G = GOALS[goal]!) goal++
+      for (let G = GOALS[goal]!; placed && goal < GOALS.length - 1 && (Math.hypot(G.x - px, G.z - pz) < G.reach || pz < G.z - 4); G = GOALS[goal]!) goal++
       const cur = GOALS[goal]!
       if (label.current && label.current.textContent !== cur.text) label.current.textContent = cur.text
 

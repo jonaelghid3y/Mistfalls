@@ -48,7 +48,8 @@ const css = readFileSync(join(out, 'assets', cssFile), 'utf8')
 const errorBox = readFileSync(new URL('./web-error-box.html', import.meta.url), 'utf8')
 writeFileSync(
   join(out, 'mistfall.html'),
-  `<title>Mistfall</title>
+  `<meta charset="utf-8" />
+<title>Mistfall</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Creepster&family=Inter:wght@400;600&display=swap" />
 <style>${css}</style>
 <style>html,body{height:100%;margin:0;padding:0;background:#3b3448;overflow:hidden}:root{padding:0!important;color-scheme:dark}#root{position:fixed;inset:0}</style>
