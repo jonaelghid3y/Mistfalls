@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generatedAt": "2026-11-30T09:17:58.293Z",
-  "totalBytes": 10284988,
+  "totalBytes": 17119940,
   "assets": [
     {
       "url": "/assets/hdri/night.exr",
@@ -31,6 +31,21 @@
     {
       "url": "/assets/anims/kaykit_humanoid.glb",
       "bytes": 2260044,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/enemies/zombie_boy.glb",
+      "bytes": 1366132,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/enemies/zombie_knight.glb",
+      "bytes": 1612964,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/enemies/zombie_brute.glb",
+      "bytes": 1595812,
       "kind": "model"
     }
   ]
