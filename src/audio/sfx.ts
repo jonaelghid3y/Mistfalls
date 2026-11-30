@@ -45,14 +45,20 @@ export function unlockAudio(): void {
 
 /** Recorded zombie voices (public/assets/audio/zombie). Loaded once audio is unlocked. */
 const SAMPLE_NAMES = ['scream', 'screech', 'king', 'roar', 'bite', 'groan1', 'groan2', 'groan3'] as const
-type SampleName = (typeof SAMPLE_NAMES)[number]
+/** Jonael's sword sounds (public/assets/audio/sword). */
+const SWORD_NAMES = ['swing_light', 'swing_heavy', 'swing_slash', 'swing_big', 'hit', 'hit_heavy', 'hit_metal'] as const
+type SampleName = (typeof SAMPLE_NAMES)[number] | (typeof SWORD_NAMES)[number]
 const samples = new Map<SampleName, AudioBuffer>()
 let samplesAsked = false
 function loadSamples(c: AudioContext) {
   if (samplesAsked) return
   samplesAsked = true
-  for (const n of SAMPLE_NAMES)
-    fetch(pub(`/assets/audio/zombie/${n}.mp3`))
+  const all: Array<[SampleName, string]> = [
+    ...SAMPLE_NAMES.map((n): [SampleName, string] => [n, `/assets/audio/zombie/${n}.mp3`]),
+    ...SWORD_NAMES.map((n): [SampleName, string] => [n, `/assets/audio/sword/${n}.mp3`]),
+  ]
+  for (const [n, url] of all)
+    fetch(pub(url))
       .then((r) => r.arrayBuffer())
       .then((b) => c.decodeAudioData(b))
       .then((buf) => samples.set(n, buf))
@@ -142,6 +148,9 @@ function tone(c: AudioContext, t: number, dur: number, f0: number, f1: number, g
 
 export const sfx = {
   swing(heavy = false) {
+    // the blade through the air: Jonael's recorded swings (the other hero sounds stay off)
+    const sc = ac()
+    if (sc && sample(sc, heavy ? 'swing_heavy' : Math.random() < 0.5 ? 'swing_light' : 'swing_slash', listener.x, listener.z, { gain: heavy ? 0.75 : 0.6, vary: 0.08 })) return
     const c = HERO_SOUNDS ? ac() : null
     if (!c) return
     const t = c.currentTime
@@ -150,6 +159,14 @@ export const sfx = {
   hit(material: string, heavy = false) {
     const c = ac()
     if (!c) return
+    if (material === 'flesh' || material === 'metal') {
+      const name = material === 'metal' ? 'hit_metal' : heavy ? 'hit_heavy' : 'hit'
+      if (sample(c, name, listener.x, listener.z, { gain: heavy ? 0.85 : 0.7, vary: 0.07 })) {
+        // a touch of the synthesized punch underneath for weight
+        tone(c, c.currentTime, 0.08, heavy ? 150 : 180, 60, heavy ? 0.3 : 0.2, 'sine', bus(c))
+        return
+      }
+    }
     const t = c.currentTime
     const o = bus(c)
     if (material === 'flesh') {
@@ -515,6 +532,7 @@ export const zombieSfx = {
     const d = Math.hypot(x - listener.x, z - listener.z)
     const fall = 1 / (1 + (d / 9) ** 2)
     if (fall < 0.03) return
+    if (sample(c, 'swing_big', x, z, { gain: 0.85, vary: 0.06, reach: 10 })) return
     const t = c.currentTime
     noise(c, t, 0.32, 300, 1800, 1.4, 0.55 * fall, 'bandpass', master!, 0.18)
     noise(c, t + 0.1, 0.22, 2400, 900, 1.2, 0.3 * fall, 'bandpass', master!, 0.06)
