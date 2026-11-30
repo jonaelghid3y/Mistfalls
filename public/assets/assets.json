@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-30T08:31:17.495Z",
+  "totalBytes": 302788,
+  "assets": [
+    {
+      "url": "/assets/hdri/night.exr",
+      "bytes": 154431,
+      "kind": "hdri"
+    },
+    {
+      "url": "/assets/hdri/sunset.exr",
+      "bytes": 148357,
+      "kind": "hdri"
+    }
+  ]
+}
