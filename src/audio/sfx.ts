@@ -29,7 +29,7 @@ function ac(): AudioContext | null {
     const d = noiseBuf.getChannelData(0)
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
   }
-  if (ctx.state === 'suspended') void ctx.resume()
+  if (ctx.state === 'suspended' && !(ctx instanceof OfflineAudioContext)) void ctx.resume()
   const s = useSettings.getState()
   master!.gain.value = s.masterVolume * s.sfxVolume
   return ctx
@@ -40,9 +40,57 @@ export function unlockAudio(): void {
   ac()
 }
 
+let hitBus: AudioNode | null = null
+/** Hits go through a fast compressor and a soft clip, so the transient cracks instead of thudding. */
+function bus(c: AudioContext): AudioNode {
+  if (hitBus) return hitBus
+  const comp = c.createDynamicsCompressor()
+  comp.threshold.value = -20
+  comp.knee.value = 6
+  comp.ratio.value = 5
+  comp.attack.value = 0.001
+  comp.release.value = 0.1
+  const sh = c.createWaveShaper()
+  const n = 1024
+  const curve = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1
+    curve[i] = Math.tanh(x * 1.8) / Math.tanh(1.8)
+  }
+  sh.curve = curve
+  const g = c.createGain()
+  g.gain.value = 1.15
+  comp.connect(sh).connect(g).connect(master!)
+  hitBus = comp
+  return comp
+}
+
+/** A sword edge biting: a bright slice, a short metallic ring, a wet tear and a tight punch. */
+function slash(c: AudioContext, t: number, heavy: boolean, wet: number) {
+  const o = bus(c)
+  const k = heavy ? 1.25 : 1
+  // the slice: an instant bright hiss sweeping down (the "shhk")
+  noise(c, t, 0.09 * k, 7800, 2600, 0.9, 0.55, 'highpass', o, 0.002)
+  noise(c, t, 0.06, 4200, 2200, 3.5, 0.35, 'bandpass', o, 0.001)
+  // the edge rings for a moment: a few inharmonic partials, quickly gone
+  const base = jitter(heavy ? 1900 : 2500, 0.1)
+  for (const [m, a, d] of [[1, 0.07, 0.16], [1.53, 0.05, 0.12], [2.37, 0.035, 0.09]] as const)
+    tone(c, t, d * k, base * m, base * m * 0.985, a, 'sine', o)
+  // the cut: a short, rough burst of tearing texture
+  if (wet > 0) {
+    const n = heavy ? 6 : 4
+    for (let i = 0; i < n; i++)
+      noise(c, t + 0.008 + i * jitter(0.014, 0.4), 0.035, jitter(2000, 0.3), 700, 1.6, (0.4 - i * 0.05) * wet, 'bandpass', o, 0.002)
+    noise(c, t + 0.01, 0.14 * k, 1100, 350, 1.1, 0.22 * wet, 'bandpass', o, 0.004)
+  }
+  // a tight punch with a click on top (no boomy pillow thump)
+  noise(c, t, 0.012, 3000, 2000, 0.7, 0.5, 'lowpass', o, 0.0008)
+  tone(c, t, heavy ? 0.1 : 0.08, heavy ? 160 : 190, 60, heavy ? 0.4 : 0.36, 'sine', o)
+}
+
 const jitter = (v: number, pct = 0.08) => v * (1 + (Math.random() * 2 - 1) * pct)
 
-function noise(c: AudioContext, t: number, dur: number, f0: number, f1: number, q: number, gain: number, type: BiquadFilterType = 'bandpass') {
+function noise(c: AudioContext, t: number, dur: number, f0: number, f1: number, q: number, gain: number, type: BiquadFilterType = 'bandpass', out: AudioNode = master!, attack = 0.012) {
   const src = c.createBufferSource()
   src.buffer = noiseBuf
   src.playbackRate.value = jitter(1)
@@ -53,14 +101,14 @@ function noise(c: AudioContext, t: number, dur: number, f0: number, f1: number, 
   f.frequency.exponentialRampToValueAtTime(Math.max(20, jitter(f1)), t + dur)
   const g = c.createGain()
   g.gain.setValueAtTime(0.0001, t)
-  g.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.012, dur * 0.2))
+  g.gain.exponentialRampToValueAtTime(gain, t + Math.min(attack, dur * 0.2))
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-  src.connect(f).connect(g).connect(master!)
+  src.connect(f).connect(g).connect(out)
   src.start(t, Math.random() * 0.5)
   src.stop(t + dur + 0.05)
 }
 
-function tone(c: AudioContext, t: number, dur: number, f0: number, f1: number, gain: number, type: OscillatorType = 'sine') {
+function tone(c: AudioContext, t: number, dur: number, f0: number, f1: number, gain: number, type: OscillatorType = 'sine', out: AudioNode = master!) {
   const o = c.createOscillator()
   o.type = type
   o.frequency.setValueAtTime(jitter(f0), t)
@@ -68,7 +116,7 @@ function tone(c: AudioContext, t: number, dur: number, f0: number, f1: number, g
   const g = c.createGain()
   g.gain.setValueAtTime(gain, t)
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-  o.connect(g).connect(master!)
+  o.connect(g).connect(out)
   o.start(t)
   o.stop(t + dur + 0.05)
 }
@@ -84,21 +132,22 @@ export const sfx = {
     const c = ac()
     if (!c) return
     const t = c.currentTime
-    const k = heavy ? 1.4 : 1
-    // body thud
-    tone(c, t, 0.18 * k, heavy ? 110 : 160, 45, 0.55 * k)
+    const o = bus(c)
     if (material === 'flesh') {
-      noise(c, t, 0.16 * k, 700, 180, 0.9, 0.45 * k, 'lowpass')
-      noise(c, t + 0.01, 0.12, 2600, 900, 2, 0.12)
+      slash(c, t, heavy, 1)
     } else if (material === 'wood') {
-      noise(c, t, 0.12 * k, 1800, 600, 3, 0.5 * k)
-      tone(c, t, 0.08, 420, 260, 0.18, 'triangle')
+      slash(c, t, heavy, 0)
+      noise(c, t, 0.1, 1800, 700, 3, 0.45, 'bandpass', o, 0.002)
+      tone(c, t, 0.08, 420, 260, 0.16, 'triangle', o)
     } else if (material === 'metal') {
-      tone(c, t, 0.4, 1240, 1180, 0.12, 'triangle')
-      tone(c, t, 0.35, 1870, 1800, 0.07, 'sine')
-      noise(c, t, 0.08, 5000, 3000, 2, 0.25)
+      // steel on steel: a clang that rings out
+      noise(c, t, 0.05, 6000, 3500, 1.5, 0.5, 'highpass', o, 0.001)
+      for (const [f, a, d] of [[1240, 0.13, 0.5], [1870, 0.08, 0.4], [2950, 0.05, 0.3], [4410, 0.03, 0.22]] as const)
+        tone(c, t, d, f, f * 0.99, a, 'sine', o)
+      tone(c, t, 0.07, 180, 70, 0.3, 'sine', o)
     } else {
-      noise(c, t, 0.14 * k, 1200, 300, 1.5, 0.45 * k)
+      slash(c, t, heavy, 0)
+      noise(c, t, 0.12, 1400, 350, 1.4, 0.4, 'bandpass', o, 0.002)
     }
   },
   roll() {
@@ -190,6 +239,37 @@ interface Voice {
   /** Distortion drive (1 = clean-ish). */
   drive: number
   attack: number
+  /** Formant levels (default 1, 0.6, 0.3); a shriek wants the upper ones loud. */
+  fg?: [number, number, number]
+  /** Start this long from now (s). */
+  delay?: number
+  /** Ring-modulate the throat at this rate (Hz): metallic, inhuman. */
+  ring?: number
+  /** Random pitch wander (fraction of pitch): an unsteady, broken voice. */
+  wander?: number
+}
+
+let verb: ConvolverNode | null = null
+/** A cold night-forest echo (made from decaying noise), shared by every zombie voice. */
+function reverb(c: AudioContext): ConvolverNode {
+  if (verb) return verb
+  const len = Math.floor(c.sampleRate * 2.4)
+  const ir = c.createBuffer(2, len, c.sampleRate)
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch)
+    let lp = 0
+    for (let i = 0; i < len; i++) {
+      const tt = i / c.sampleRate
+      lp += ((Math.random() * 2 - 1) - lp) * (0.5 - 0.35 * Math.min(1, tt / 1.5)) // darker as it fades
+      d[i] = lp * Math.exp(-tt * 2.6) * (tt < 0.012 ? tt / 0.012 : 1)
+    }
+  }
+  verb = c.createConvolver()
+  verb.buffer = ir
+  const g = c.createGain()
+  g.gain.value = 0.9
+  verb.connect(g).connect(master!)
+  return verb
 }
 
 /** A throat: sawtooth + breath noise, torn up by a waveshaper, shaped by three formant filters. */
@@ -199,7 +279,7 @@ function voice(c: AudioContext, v: Voice, x: number, z: number) {
   const d = Math.hypot(dx, dz)
   const fall = 1 / (1 + (d / 7) ** 2)
   if (fall < 0.03) return
-  const t = c.currentTime + 0.01
+  const t = c.currentTime + 0.01 + (v.delay ?? 0)
   const end = t + v.dur
   const out = c.createGain()
   out.gain.setValueAtTime(0.0001, t)
@@ -211,6 +291,10 @@ function voice(c: AudioContext, v: Voice, x: number, z: number) {
   const ang = Math.atan2(dx, dz) - (listener.yaw + Math.PI)
   pan.pan.value = Math.max(-0.85, Math.min(0.85, Math.sin(ang)))
   out.connect(pan).connect(master!)
+  // further away = more of it is echo
+  const send = c.createGain()
+  send.gain.value = 0.3 + 0.5 * (1 - fall)
+  pan.connect(send).connect(reverb(c))
 
   const shaper = c.createWaveShaper()
   shaper.curve = rasp() as Float32Array<ArrayBuffer>
@@ -225,7 +309,7 @@ function voice(c: AudioContext, v: Voice, x: number, z: number) {
     f.frequency.setValueAtTime(jitter(v.from[i]!, 0.06), t)
     f.frequency.linearRampToValueAtTime(jitter(v.to[i]!, 0.06), end)
     const g = c.createGain()
-    g.gain.value = [1, 0.6, 0.3][i]!
+    g.gain.value = (v.fg ?? [1, 0.6, 0.3])[i]!
     shaper.connect(f).connect(g).connect(bank)
   }
   // vocal fry: the amplitude flutters
@@ -236,7 +320,22 @@ function voice(c: AudioContext, v: Voice, x: number, z: number) {
   const lfoG = c.createGain()
   lfoG.gain.value = v.fry[1] * 0.5
   lfo.connect(lfoG).connect(fry.gain)
-  bank.connect(fry).connect(out)
+  bank.connect(fry)
+  const extra: AudioScheduledSourceNode[] = []
+  if (v.ring) {
+    // half straight throat, half ring-modulated
+    const rm = c.createGain()
+    rm.gain.value = 0
+    const car = c.createOscillator()
+    car.frequency.setValueAtTime(jitter(v.ring, 0.1), t)
+    car.frequency.linearRampToValueAtTime(jitter(v.ring * 0.8, 0.1), end)
+    car.connect(rm.gain)
+    fry.connect(rm).connect(out)
+    const dry = c.createGain()
+    dry.gain.value = 0.55
+    fry.connect(dry).connect(out)
+    extra.push(car)
+  } else fry.connect(out)
   pre.connect(shaper)
 
   const o = c.createOscillator()
@@ -250,6 +349,19 @@ function voice(c: AudioContext, v: Voice, x: number, z: number) {
   const vibG = c.createGain()
   vibG.gain.value = v.pitch[0]![1] * 0.05
   vib.connect(vibG).connect(o.frequency)
+  if (v.wander) {
+    // an unsteady throat: slow random pitch drift from lowpassed noise
+    const w = c.createBufferSource()
+    w.buffer = noiseBuf
+    w.playbackRate.value = 0.02
+    const wl = c.createBiquadFilter()
+    wl.type = 'lowpass'
+    wl.frequency.value = 9
+    const wg = c.createGain()
+    wg.gain.value = v.pitch[0]![1] * v.wander * 6
+    w.connect(wl).connect(wg).connect(o.frequency)
+    extra.push(w)
+  }
   o.connect(pre)
 
   const n = c.createBufferSource()
@@ -258,9 +370,40 @@ function voice(c: AudioContext, v: Voice, x: number, z: number) {
   nG.gain.value = v.breath
   n.connect(nG).connect(pre)
 
-  for (const s of [o, vib, lfo, n]) {
+  for (const s of [o, vib, lfo, n, ...extra]) {
     s.start(t)
     s.stop(end + 0.05)
+  }
+}
+
+/** A rattling in-breath that swells up (the sound before the scream). */
+function gasp(c: AudioContext, x: number, z: number, gain: number) {
+  const d = Math.hypot(x - listener.x, z - listener.z)
+  const fall = 1 / (1 + (d / 7) ** 2)
+  if (fall < 0.03) return
+  const t = c.currentTime + 0.01
+  const src = c.createBufferSource()
+  src.buffer = noiseBuf
+  const f = c.createBiquadFilter()
+  f.type = 'bandpass'
+  f.Q.value = 4
+  f.frequency.setValueAtTime(900, t)
+  f.frequency.exponentialRampToValueAtTime(2600, t + 0.32)
+  const g = c.createGain()
+  g.gain.setValueAtTime(0.0001, t)
+  g.gain.exponentialRampToValueAtTime(gain * fall, t + 0.28)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34)
+  // the rattle
+  const lfo = c.createOscillator()
+  lfo.frequency.value = 38
+  const lg = c.createGain()
+  lg.gain.value = gain * fall * 0.6
+  lfo.connect(lg).connect(g.gain)
+  src.connect(f).connect(g).connect(master!)
+  g.connect(reverb(c))
+  for (const s of [src, lfo]) {
+    s.start(t)
+    s.stop(t + 0.4)
   }
 }
 
@@ -271,21 +414,30 @@ export const zombieSfx = {
   scream(kind: ZombieVoice, x: number, z: number, loud = 1) {
     const c = ac()
     if (!c) return
+    // a sharp, ragged in-breath first: the half second before it screams
+    gasp(c, x, z, 0.35 * loud)
+    const at = 0.32
     if (kind === 'brute') {
-      voice(c, { pitch: [[0, 62], [0.4, 80], [1.7, 48]], dur: 1.9, from: [420, 900, 2300], to: [380, 700, 1900], fry: [34, 0.8], breath: 0.6, gain: 0.55 * loud, drive: 9, attack: 0.08 }, x, z)
+      // a huge torn roar, a metallic snarl over it and a shriek buried inside
+      voice(c, { delay: at, pitch: [[0, 70], [0.35, 92], [1.9, 46]], dur: 2.1, from: [450, 950, 2300], to: [360, 680, 1900], fry: [31, 0.85], breath: 0.7, gain: 0.85 * loud, drive: 14, attack: 0.05, ring: 41, wander: 0.04, fg: [1, 0.9, 0.6] }, x, z)
+      voice(c, { delay: at + 0.05, pitch: [[0, 140], [0.4, 190], [1.7, 95]], dur: 1.8, from: [700, 1300, 2600], to: [520, 1000, 2400], fry: [44, 0.6], breath: 0.5, gain: 0.4 * loud, drive: 12, attack: 0.06, wander: 0.05, fg: [0.8, 1, 0.7] }, x, z)
+      voice(c, { delay: at + 0.15, pitch: [[0, 520], [0.5, 640], [1.4, 380]], dur: 1.4, from: [900, 2300, 3400], to: [700, 1800, 3000], fry: [55, 0.5], breath: 1, gain: 0.2 * loud, drive: 16, attack: 0.2, ring: 113, fg: [0.5, 1, 1] }, x, z)
       return
     }
-    const hi = kind === 'knight' ? 1 : 1.25
-    voice(c, { pitch: [[0, 300 * hi], [0.25, 560 * hi], [0.9, 470 * hi], [1.45, 210 * hi]], dur: 1.5, from: [820, 1250, 2700], to: [560, 2100, 3000], fry: [42, 0.55], breath: 0.9, gain: 0.42 * loud, drive: 7, attack: 0.05 }, x, z)
-    // a second, cracked voice under it makes it sound wrong
-    voice(c, { pitch: [[0, 210 * hi], [0.3, 390 * hi], [1.4, 150 * hi]], dur: 1.4, from: [700, 1100, 2500], to: [500, 1600, 2600], fry: [23, 0.8], breath: 0.4, gain: 0.22 * loud, drive: 10, attack: 0.08 }, x, z)
+    const hi = kind === 'knight' ? 0.85 : 1
+    // the shriek: jumps up hard, wavers, cracks and falls away
+    voice(c, { delay: at, pitch: [[0, 430 * hi], [0.1, 820 * hi], [0.75, 700 * hi], [1.05, 760 * hi], [1.6, 280 * hi]], dur: 1.7, from: [950, 2300, 3300], to: [780, 1600, 2900], fry: [48, 0.45], breath: 1, gain: 0.62 * loud, drive: 14, attack: 0.025, wander: 0.06, fg: [0.55, 1.1, 0.9] }, x, z)
+    // a second throat a semitone off and ring-modulated: the dissonance is what makes it wrong
+    voice(c, { delay: at + 0.02, pitch: [[0, 455 * hi], [0.12, 870 * hi], [0.8, 735 * hi], [1.5, 260 * hi]], dur: 1.6, from: [900, 2100, 3200], to: [700, 1500, 2800], fry: [37, 0.6], breath: 0.6, gain: 0.34 * loud, drive: 16, attack: 0.04, ring: 89, wander: 0.08, fg: [0.5, 1, 0.9] }, x, z)
+    // and a wet growl underneath
+    voice(c, { delay: at, pitch: [[0, 110 * hi], [0.3, 150 * hi], [1.5, 80 * hi]], dur: 1.55, from: [500, 900, 2300], to: [420, 760, 2100], fry: [24, 0.9], breath: 0.5, gain: 0.26 * loud, drive: 10, attack: 0.04, ring: 31 }, x, z)
   },
   /** The snarl as it swings. */
   attack(kind: ZombieVoice, x: number, z: number) {
     const c = ac()
     if (!c) return
     const p = kind === 'brute' ? 0.55 : kind === 'knight' ? 0.85 : 1.15
-    voice(c, { pitch: [[0, 150 * p], [0.12, 190 * p], [0.45, 95 * p]], dur: 0.5, from: [650, 1150, 2400], to: [500, 900, 2200], fry: [30, 0.7], breath: 0.7, gain: 0.32, drive: 8, attack: 0.02 }, x, z)
+    voice(c, { pitch: [[0, 150 * p], [0.12, 190 * p], [0.45, 95 * p]], dur: 0.5, from: [650, 1150, 2400], to: [500, 900, 2200], fry: [30, 0.7], breath: 0.8, gain: 0.55, drive: 12, attack: 0.015, ring: 67, wander: 0.05, fg: [0.8, 1, 0.7] }, x, z)
   },
   /** Low hungry groan now and then while it closes in. */
   groan(kind: ZombieVoice, x: number, z: number) {
@@ -293,7 +445,7 @@ export const zombieSfx = {
     if (!c) return
     const p = kind === 'brute' ? 0.6 : kind === 'knight' ? 0.85 : 1
     const dur = 0.9 + Math.random() * 0.7
-    voice(c, { pitch: [[0, 105 * p], [dur * 0.4, 125 * p], [dur, 78 * p]], dur, from: [480, 850, 2200], to: [620, 1000, 2300], fry: [22, 0.85], breath: 0.5, gain: 0.16, drive: 4, attack: 0.15 }, x, z)
+    voice(c, { pitch: [[0, 105 * p], [dur * 0.4, 125 * p], [dur, 78 * p]], dur, from: [480, 850, 2200], to: [620, 1000, 2300], fry: [22, 0.85], breath: 0.5, gain: 0.16, drive: 6, attack: 0.15, wander: 0.04 }, x, z)
   },
   /** A short pained grunt when you cut it (on top of the hit thud). */
   pain(kind: ZombieVoice, x: number, z: number) {
@@ -302,4 +454,43 @@ export const zombieSfx = {
     const p = kind === 'brute' ? 0.6 : kind === 'knight' ? 0.9 : 1.2
     voice(c, { pitch: [[0, 230 * p], [0.18, 130 * p]], dur: 0.24, from: [700, 1200, 2500], to: [600, 1000, 2400], fry: [35, 0.6], breath: 0.5, gain: 0.22, drive: 6, attack: 0.01 }, x, z)
   },
+}
+
+/** DEV: render a sound offline to a WAV (for listening outside the game). */
+export async function renderToWav(play: () => void, seconds: number): Promise<Blob> {
+  const live = { ctx, master, hitBus, verb }
+  const sr = 44100
+  const off = new OfflineAudioContext(2, Math.ceil(sr * seconds), sr)
+  ac() // make sure the noise buffer exists
+  ctx = off as unknown as AudioContext
+  master = off.createGain()
+  master.connect(off.destination)
+  hitBus = null
+  verb = null
+  const lx = { ...listener }
+  Object.assign(listener, { x: 0, z: 0, yaw: 0 })
+  try {
+    play()
+  } finally {
+    Object.assign(listener, lx)
+  }
+  const buf = await off.startRendering()
+  ctx = live.ctx
+  master = live.master
+  hitBus = live.hitBus
+  verb = live.verb
+  const n = buf.length
+  const out = new DataView(new ArrayBuffer(44 + n * 4))
+  const str = (o: number, s: string) => [...s].forEach((ch, i) => out.setUint8(o + i, ch.charCodeAt(0)))
+  str(0, 'RIFF'); out.setUint32(4, 36 + n * 4, true); str(8, 'WAVEfmt ')
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 2, true)
+  out.setUint32(24, sr, true); out.setUint32(28, sr * 4, true); out.setUint16(32, 4, true); out.setUint16(34, 16, true)
+  str(36, 'data'); out.setUint32(40, n * 4, true)
+  const L = buf.getChannelData(0)
+  const R = buf.getChannelData(1)
+  for (let i = 0; i < n; i++) {
+    out.setInt16(44 + i * 4, Math.max(-1, Math.min(1, L[i]!)) * 32767, true)
+    out.setInt16(46 + i * 4, Math.max(-1, Math.min(1, R[i]!)) * 32767, true)
+  }
+  return new Blob([out.buffer], { type: 'audio/wav' })
 }
