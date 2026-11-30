@@ -68,4 +68,22 @@ for (const a of m.assets) {
 }
 m.totalBytes = m.assets.reduce((s: number, a: { bytes: number }) => s + a.bytes, 0)
 writeFileSync(manifestPath, JSON.stringify(m, null, 2))
+// The link host only runs inline code, so also write a single page with the JS and CSS
+// inlined (plus a small error box, since a blank page tells the tester nothing).
+const jsFile = readdirSync(join(out, 'assets')).find((f) => /^index-.*\.js$/.test(f))!
+const cssFile = readdirSync(join(out, 'assets')).find((f) => /^index-.*\.css$/.test(f))!
+const js = readFileSync(join(out, 'assets', jsFile), 'utf8').replaceAll('</script', '<\\/script')
+const css = readFileSync(join(out, 'assets', cssFile), 'utf8')
+const errorBox = readFileSync(new URL('./web-error-box.html', import.meta.url), 'utf8')
+writeFileSync(
+  join(out, 'mistfall.html'),
+  `<title>Mistfall</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Creepster&family=Inter:wght@400;600&display=swap" />
+<style>${css}</style>
+<style>html,body{height:100%;margin:0;padding:0;background:#3b3448;overflow:hidden}:root{padding:0!important;color-scheme:dark}#root{position:fixed;inset:0}</style>
+<div id="root"></div>
+${errorBox}
+<script type="module">${js}</script>
+`,
+)
 console.log('done', out)

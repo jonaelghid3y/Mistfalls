@@ -1,0 +1,8 @@
+<div id="boot-err" hidden style="position:fixed;left:16px;right:16px;bottom:16px;z-index:99;font:13px/1.4 monospace;color:#ffd7d7;background:#3a0d12;padding:12px;border-radius:6px;white-space:pre-wrap"></div>
+<script>
+(function(){var box=document.getElementById('boot-err');function show(m){box.hidden=false;box.textContent+=(box.textContent?'\n':'')+m}
+window.addEventListener('error',function(e){show('Error: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''))},true);
+window.addEventListener('unhandledrejection',function(e){show('Error: '+(e.reason&&e.reason.message||e.reason))});
+document.addEventListener('securitypolicyviolation',function(e){show('Blocked by page security: '+e.violatedDirective+' '+(e.blockedURI||''))});
+setTimeout(function(){if(!document.querySelector('#root canvas, #root *'))show('The game did not start (no content after 8 s).')},8000)})();
+</script>
