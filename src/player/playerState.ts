@@ -21,4 +21,6 @@ export const playerState = {
   /** Set to true by Player for one frame when landing from a fall; strength 0..1. */
   landed: 0,
   bodyHandle: -1,
+  /** A blow from an enemy, consumed by Player on its next step (shove + shake). */
+  hitBy: null as null | { dirX: number; dirZ: number; force: number },
 }

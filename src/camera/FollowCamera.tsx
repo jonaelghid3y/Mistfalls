@@ -152,8 +152,10 @@ export function FollowCamera() {
     }
 
     // ---- FOV ----
-    const targetFov = cfg.fov + (playerState.sprinting ? cfg.sprintFov : 0)
-    st.fov += (targetFov - st.fov) * (1 - Math.exp(-4 * delta))
+    const targetFov = cfg.fov + (playerState.sprinting ? cfg.sprintFov : 0) + cameraState.zoom
+    st.fov += (targetFov - st.fov) * (1 - Math.exp(-(cameraState.zoom !== 0 ? 9 : 4) * delta))
+    cameraState.zoom *= Math.exp(-2.5 * delta)
+    if (Math.abs(cameraState.zoom) < 0.05) cameraState.zoom = 0
     if (Math.abs(camera.fov - st.fov) > 0.01) {
       camera.fov = st.fov
       camera.updateProjectionMatrix()

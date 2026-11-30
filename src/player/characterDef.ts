@@ -39,17 +39,17 @@ export const KATANA: WeaponDef = {
   mouth: PROC_KATANA.mouth,
   slide: [0, 0, 0],
   sheathScale: [1, 1, 1],
-  scale: 0.95,
+  scale: 1.25,
   rotation: [-0.35, Math.PI, 0],
 }
 
 const MOVEMENT: MovementTuning = {
   runSpeed: 4.5,
   sprintSpeed: 6.5,
-  accelTime: 0.12,
-  decelTime: 0.16,
-  turnRate: 720,
-  pivotAngle: 135,
+  accelTime: 0.07,
+  decelTime: 0.09,
+  turnRate: 1260,
+  pivotAngle: 175,
   gravity: 28,
   maxFallSpeed: 22,
   stamina: { max: 100, sprintDrain: 20, regen: 30, regenDelay: 0.8 },

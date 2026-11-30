@@ -27,7 +27,8 @@ import { assistFacing, findTargetsInArc } from '../combat/combat'
 import type { Hittable } from '../combat/hittables'
 import { events } from '../core/events'
 import { blinkChain, segmentTargets, SKILLS, skillCooldown, tickCooldowns } from '../combat/skills'
-import { darken, flash, impactFrame, slowMo } from '../vfx/screenFx'
+import { darken, flash, impactFrame, lightning, slowMo } from '../vfx/screenFx'
+import { weaponTips } from './weaponState'
 import { sfx } from '../audio/sfx'
 import {
   approachFactor,
@@ -58,6 +59,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
   const collider = useRef<RapierCollider>(null)
   const visual = useRef<Group>(null)
   const controller = useRef<KinematicCharacterController | null>(null)
+  const lastFacing = useRef(0)
 
   const halfHeight = def.height / 2 - def.radius
   const centerY = def.height / 2
@@ -123,6 +125,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       blinkI: 0,
       blinkT: 0,
       blinkAnim: 0,
+      ringT: 0,
     }),
     // spawn is a tuple literal; only the definition matters for identity
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -356,7 +359,13 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         startAttack('sunder', wishX, wishZ, moving)
         s.skillStep = 0
         skillCooldown.sunder = SKILLS.sunder.cooldown
-        darken(0.5, 1.6)
+        // the ultimate wakes: a snap frame, the world goes dark and slow, light gathers
+        impactFrame(0.06)
+        darken(0.85, 1.5)
+        slowMo(0.3, 0.6)
+        lightning(s.pos.x, s.pos.y + 3, s.pos.z, 0.06, 0.35)
+        addTrauma(0.25)
+        s.ringT = 0
       } else if (input.consume('attackHeavy') || input.isDown('attackHeavy')) {
         s.mode = 'charge'
         s.chargeT = 0
@@ -535,13 +544,35 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         }
         if (s.skillStep === 0 && u >= 0.2) {
           s.skillStep = 2
-          slowMo(0.35, 0.45) // the coil: time crawls while the blade drops back
+          slowMo(0.3, 0.5) // the coil: time crawls while the blade drops back
           sfx.charged()
+        }
+        if (s.skillStep < 3) {
+          // charging: energy rings rush in, the blade burns, the camera pushes in, the ground shakes
+          const k = Math.min(1, u / R.slamAt)
+          cameraState.zoom = -14 * k
+          addTrauma(0.012 + 0.02 * k)
+          s.ringT -= dt
+          if (s.ringT <= 0) {
+            s.ringT = 0.05
+            events.emit('shockRing', { position: { x: s.pos.x, y: s.pos.y - 0.45, z: s.pos.z }, radius: 3.2 - 1.6 * k, life: 0.22, inward: true })
+          }
+          if (weaponTips.valid) {
+            events.emit('slashLine', {
+              from: { x: weaponTips.base.x, y: weaponTips.base.y, z: weaponTips.base.z },
+              to: { x: weaponTips.tip.x, y: weaponTips.tip.y, z: weaponTips.tip.z },
+              width: 0.12 + 0.2 * k,
+              life: 0.1,
+            })
+          }
         }
         if (s.skillStep === 2 && u >= R.slamAt) {
           s.skillStep = 3
-          impactFrame(0.08)
-          flash(0.5, 0.25)
+          impactFrame(0.1)
+          flash(0.8, 0.3)
+          lightning(s.pos.x + fx * 3, s.pos.y + 3.5, s.pos.z + fz * 3, 0.14, 0.5)
+          cameraState.zoom = 10 // punch out with the release
+          darken(0, 0.01)
           events.emit('sunderWave', { origin: { x: s.pos.x + fx * 0.8, y: s.pos.y, z: s.pos.z + fz * 0.8 }, dirX: fx, dirZ: fz })
           findTargetsInArc(s.pos, s.facing, clip.range, clip.arc, tmp.targets)
           for (const h of tmp.targets) hitTarget(h, { ...clip, cut: true }, s.pos.x, s.pos.z)
@@ -656,8 +687,9 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         const turn = Math.abs(wrapAngle(targetFacing - s.facing))
         // Sharp reversal at speed: quick skid-pivot instead of a wide, floaty arc.
         if (turn > m.pivotAngle * DEG && speed > t.runSpeed * 0.6 && s.grounded) {
-          s.vel.multiplyScalar(0.25)
-          s.skid = 1
+          // a full reversal: a quick, light skid (no dead stop, it should feel smooth)
+          s.vel.multiplyScalar(0.6)
+          s.skid = 0.5
           s.facing = rotateToward(s.facing, targetFacing, t.turnRate * 2 * DEG * dt)
         } else {
           s.facing = rotateToward(s.facing, targetFacing, t.turnRate * DEG * dt)
@@ -678,6 +710,17 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       else updateStamina(s.stamina, m.stamina, false, false, dt)
     }
     s.skid = Math.max(0, s.skid - dt * 4)
+
+    // ---- enemy blows: a shove and a jolt (no health yet) ----
+    const hb = playerState.hitBy
+    if (hb) {
+      playerState.hitBy = null
+      if (s.mode !== 'dodge' && s.mode !== 'blink' && !s.ghost) {
+        s.vel.x += hb.dirX * hb.force
+        s.vel.z += hb.dirZ * hb.force
+        addTrauma(0.3)
+      }
+    }
 
     // ---- gravity ----
     if (s.mode === 'blink') s.vy = 0
@@ -781,6 +824,10 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     combatState.attackU = s.attack ? s.attackT / s.attack.duration : 0
     combatState.charge = an.charge
     an.lean += (MathUtils.clamp(s.accel, -1, 1) - an.lean) * (1 - Math.exp(-12 * delta))
+    // turning speed (smoothed) for banking into turns
+    const turnNow = delta > 0 ? wrapAngle(facing - lastFacing.current) / delta : 0
+    lastFacing.current = facing
+    an.turn = (an.turn ?? 0) + (MathUtils.clamp(turnNow, -12, 12) - (an.turn ?? 0)) * (1 - Math.exp(-10 * delta))
     if (s.landed > 0) {
       an.landed = Math.max(an.landed, s.landed)
       s.landed = 0

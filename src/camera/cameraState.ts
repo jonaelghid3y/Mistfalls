@@ -6,6 +6,8 @@ export const cameraState = {
   yaw: 0,
   pitch: 0.42,
   trauma: 0,
+  /** FOV kick in degrees (< 0 pushes in, > 0 punches out); eases back to 0. */
+  zoom: 0,
 }
 
 /** Add screen shake, 0..1. Light hit ≈ 0.15, heavy ≈ 0.35 (docs/01-designdokument.md §7.3). */

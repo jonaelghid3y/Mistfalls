@@ -63,8 +63,12 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
   const weaponGltf = useModel(weapon?.url ?? url)
   const animGltf = useModel(ANIM_URL)
   const root = useRef<Group>(null)
+  const tilt = useRef<Group>(null)
 
-  const weaponScene = useMemo(() => (weapon?.procedural ? buildProceduralKatana() : weaponGltf.scene), [weapon, weaponGltf])
+  const weaponScene = useMemo(
+    () => (weapon?.procedural ? buildProceduralKatana() : weaponGltf.scene),
+    [weapon, weaponGltf],
+  )
 
   const built = useMemo(() => {
     let src: Mesh | null = null
@@ -80,7 +84,13 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
     gltf.scene.updateMatrixWorld(true)
     const geo = m.geometry.clone().applyMatrix4(m.matrixWorld)
     const rigged = autoRig(geo, mat, rig)
-    const animator = new ClipAnimator(skeletonClone(animGltf.scene), animGltf.animations, rigged.bones, rigged.rest, rig)
+    const animator = new ClipAnimator(
+      skeletonClone(animGltf.scene),
+      animGltf.animations,
+      rigged.bones,
+      rigged.rest,
+      rig,
+    )
 
     let blade: Object3D | null = null
     let sword: Group | null = null
@@ -102,7 +112,12 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
             o.castShadow = true
             ;(o as Mesh).frustumCulled = false
             const mesh = o as Mesh
-            mesh.material = hideBladeMaterial(mesh.material as MeshStandardMaterial, bladeHidden, weapon.base[1], node)
+            mesh.material = hideBladeMaterial(
+              mesh.material as MeshStandardMaterial,
+              bladeHidden,
+              weapon.base[1],
+              node,
+            )
           }
         })
         // inner: model units, pivot at grip
@@ -126,7 +141,9 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
 
         // scabbard across the back, hilt up over the right shoulder; the blade rests inside it
         // (in the glb, 'sheath_wrap' is the wooden scabbard body and 'sheath' its fittings)
-        const parts = ['sheath_wrap', 'sheath'].map((n) => weaponScene.getObjectByName(n)).filter((o) => !!o)
+        const parts = ['sheath_wrap', 'sheath']
+          .map((n) => weaponScene.getObjectByName(n))
+          .filter((o) => !!o)
         if (parts.length) {
           const k = weapon.scale / height
           const mouth = new Vector3(...(weapon.mouth ?? [0.108, 0.7, 0])) // top centre of the scabbard
@@ -148,16 +165,31 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
           hip.name = 'scabbard'
           // mouth behind the right shoulder, body running down to the left hip
           const chestJ = rig.joints.chest!
-          hip.position.set(-0.15 - chestJ[0], 0.5 - chestJ[1], -0.15 - chestJ[2])
-          hip.rotation.set(-0.22, 0, 0.85, 'XYZ')
+          hip.position.set(-0.2 - chestJ[0], 0.6 - chestJ[1], -0.19 - chestJ[2])
+          hip.rotation.set(-0.15, 0, 1.0, 'XYZ')
           rigged.bones.chest.add(hip)
           // the sword sits beside the scabbard in the glb: slide it in, guard at the mouth
           const slide = new Vector3(...(weapon.slide ?? [0.118, 0.1, -0.021]))
-          sheathedAt.set(...weapon.grip).add(slide).sub(mouth).multiplyScalar(k)
+          sheathedAt
+            .set(...weapon.grip)
+            .add(slide)
+            .sub(mouth)
+            .multiplyScalar(k)
         }
       }
     }
-    return { rigged, animator, blade, tip, base, sword, hip, sheathedAt, holder: blade, bladeHidden }
+    return {
+      rigged,
+      animator,
+      blade,
+      tip,
+      base,
+      sword,
+      hip,
+      sheathedAt,
+      holder: blade,
+      bladeHidden,
+    }
   }, [gltf, weaponScene, animGltf, rig, weapon, url, height])
 
   const tune = useControls(
@@ -169,7 +201,10 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
     },
     { collapsed: true },
   )
-  const gripQ = useMemo(() => new Quaternion().setFromEuler(new Euler(tune.rx, tune.ry, tune.rz)), [tune])
+  const gripQ = useMemo(
+    () => new Quaternion().setFromEuler(new Euler(tune.rx, tune.ry, tune.rz)),
+    [tune],
+  )
 
   const scrubbed = useRef(false)
   // sword drawn for combat, back in the scabbard after a few calm seconds
@@ -229,6 +264,8 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
     built.animator.armed = d.drawn
     built.animator.update(dt, a)
     const r = built.animator.rootOut
+    const tg = tilt.current
+    if (tg) tg.rotation.set(r.tiltX ?? 0, 0, r.tiltZ ?? 0)
     const g = root.current
     if (g) {
       // root motion pivots around the body centre (for flips and spins)
@@ -240,7 +277,10 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
       // follow the clip's weapon socket: hand-local = inv(hand model rot) * socket * fix * tweak
       // (blended toward the fixed hand-keyed grip while an attack is posed by hand)
       const an = built.animator
-      built.blade.quaternion.copy(_q.copy(an.rt.model['hand.R']).invert()).multiply(an.rt.handSlotR).multiply(SOCKET_FIX)
+      built.blade.quaternion
+        .copy(_q.copy(an.rt.model['hand.R']).invert())
+        .multiply(an.rt.handSlotR)
+        .multiply(SOCKET_FIX)
       built.blade.quaternion.slerp(gripQ, an.weaponHandW)
     }
     built.tip.getWorldPosition(weaponTips.tip)
@@ -250,11 +290,14 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
 
   return (
     <group scale={height}>
-      {/* pivot at body centre so rolls flip around the middle, not the feet */}
-      <group position={[0, 0.4, 0]}>
-        <group ref={root}>
-          <group position={[0, -0.4, 0]}>
-            <primitive object={built.rigged.mesh} />
+      {/* lean and bank pivot at the feet */}
+      <group ref={tilt}>
+        {/* pivot at body centre so rolls flip around the middle, not the feet */}
+        <group position={[0, 0.4, 0]}>
+          <group ref={root}>
+            <group position={[0, -0.4, 0]}>
+              <primitive object={built.rigged.mesh} />
+            </group>
           </group>
         </group>
       </group>
@@ -267,7 +310,12 @@ export function CharacterModel({ url, rig, height, weapon, anim, script, scrubTo
  * the glb's straight scabbard can't hold the curved blade, so only the hilt shows.
  * `guardY` is in glb scene space; the shader works in the node's object space.
  */
-function hideBladeMaterial(base: MeshStandardMaterial, hidden: { value: number }, guardY: number, node: Object3D) {
+function hideBladeMaterial(
+  base: MeshStandardMaterial,
+  hidden: { value: number },
+  guardY: number,
+  node: Object3D,
+) {
   const m = base.clone()
   const localGuard = (guardY - node.position.y) / (node.scale.y || 1)
   m.onBeforeCompile = (shader) => {
@@ -276,7 +324,10 @@ function hideBladeMaterial(base: MeshStandardMaterial, hidden: { value: number }
       .replace('#include <common>', '#include <common>\nvarying float vObjY;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjY = position.y;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vObjY;\nuniform float uHideBlade;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vObjY;\nuniform float uHideBlade;',
+      )
       .replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>\nif (uHideBlade > 0.5 && vObjY < ${localGuard.toFixed(4)}) discard;`,

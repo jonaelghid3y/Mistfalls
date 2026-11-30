@@ -34,12 +34,17 @@ export interface AnimInput {
   charge: number
   /** True while this entity is frozen by hit-stop. */
   frozen: boolean
+  /** Turning speed, rad/s (+ = turning left), for banking into turns. */
+  turn?: number
 }
 
 export interface RootOut {
   y: number
   rotX: number
   rotY: number
+  /** Lean (pitch) and bank (roll), pivoting at the feet. */
+  tiltX?: number
+  tiltZ?: number
   scaleY: number
   scaleXZ: number
 }

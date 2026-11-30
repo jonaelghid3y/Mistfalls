@@ -43,8 +43,8 @@ const CLIPS = {
 }
 /** Metres travelled per run cycle at our scale: drives clip speed so feet don't slide. */
 // long, driving strides: an athlete, not a toddler
-const RUN_STRIDE = 1.6
-const SPRINT_STRIDE = 2.6
+const RUN_STRIDE = 1.15
+const SPRINT_STRIDE = 1.7
 
 /** Sprint: the ninja run. Body pitched forward, both arms swept straight back. */
 const NINJA_ARMS: Partial<Record<Channel, number>> = {
@@ -55,6 +55,9 @@ const NINJA_ARMS: Partial<Record<Channel, number>> = {
   'foreArm.L.x': -0.15,
   'foreArm.R.x': -0.15,
 }
+
+/** Bones whose keyed attack rotation is exaggerated. */
+const SWING_BONES: BoneName[] = ['chest', 'spine', 'upperArm.R', 'foreArm.R', 'hips']
 
 /** Sheathing: the sword hand reaches up and back over the right shoulder. */
 const REACH_POSE: Partial<Record<Channel, number>> = {
@@ -105,6 +108,8 @@ export class ClipAnimator {
   private dodgeW = 0
   private chargeW = 0
   private landT = 1
+  private bodyLean = 0
+  private bodyBank = 0
   private landW = 0
   private squash = 0
   private time = 0
@@ -219,36 +224,26 @@ export class ClipAnimator {
       for (const [ch, v] of Object.entries(ROLL_POSE) as Array<[Channel, number]>) this.pose.set(ch, v)
       this.blendPose(tuck)
     }
-    // athletic run on top of the clip: pitched forward, driving shoulders, steady head,
-    // a low hip line. Sprinting turns into the ninja run with the arms swept back.
+    // smooth, snappy run (party-game feel): quick light steps, a soft bob, the whole body
+    // leaning into speed and banking into turns. Feel over realism: legs stay simple.
     const runAct = this.act(a.sprint ? CLIPS.sprint : CLIPS.run)
     const bodyW = move * (1 - this.airW) * (1 - this.attackW) * (1 - this.dodgeW)
     let lowY = 0
     if (runAct && bodyW > 0.01) {
       const p = (runAct.time / runAct.getClip().duration) * Math.PI * 2
       const s1 = Math.sin(p)
-      // the chibi's legs are short stubs under the coat: amplify the clip's leg swing so the
-      // whole leg drives (thigh reach, knee fold) instead of only the feet paddling
-      const legK = 1 + (0.45 + 0.2 * this.sprintW) * bodyW
-      for (const b of ['thigh.L', 'thigh.R'] as const) this.amp(b, legK)
-      for (const b of ['shin.L', 'shin.R'] as const) this.amp(b, 1 + 0.4 * bodyW)
-      // knee lift on the swing leg: the leg moving forward folds high
-      const c1 = Math.cos(p)
-      this.mulLocal('thigh.L', -Math.max(0, c1) * 0.12 * bodyW, 0, 0)
-      this.mulLocal('shin.L', Math.max(0, c1) * 0.45 * bodyW, 0, 0)
-      this.mulLocal('thigh.R', -Math.max(0, -c1) * 0.12 * bodyW, 0, 0)
-      this.mulLocal('shin.R', Math.max(0, -c1) * 0.45 * bodyW, 0, 0)
-      const pitch = (0.14 + 0.26 * this.sprintW) * bodyW
-      this.mulLocal('spine', pitch, 0, 0)
-      this.mulLocal('chest', 0.06 * bodyW, s1 * 0.14 * bodyW, 0) // shoulders drive against the legs
-      this.mulLocal('hips', 0, -s1 * 0.16 * bodyW, s1 * 0.04 * bodyW) // pelvis turns into each stride
-      this.mulLocal('head', -pitch * 0.8, -s1 * 0.1 * bodyW, 0) // eyes stay level on the road
-      lowY = -(0.025 + 0.02 * this.sprintW) * bodyW
+      // calm the clip down: small quick steps, arms tucked, no busy twisting
+      for (const b of ['thigh.L', 'thigh.R', 'shin.L', 'shin.R'] as const) this.amp(b, 1 - 0.25 * bodyW)
+      for (const b of ['upperArm.L', 'foreArm.L'] as const) this.amp(b, 1 - 0.35 * bodyW)
+      this.mulLocal('chest', 0, s1 * 0.06 * bodyW, 0)
+      this.mulLocal('head', -0.06 * bodyW, -s1 * 0.04 * bodyW, 0)
+      // a soft bounce, one per step, rounded (never a hop)
+      lowY = (Math.abs(Math.cos(p)) * 0.022 - 0.012) * bodyW
       const ninja = this.sprintW * bodyW
       if (ninja > 0.01) {
         this.pose.clear()
         for (const [ch, v] of Object.entries(NINJA_ARMS) as Array<[Channel, number]>) this.pose.set(ch, v)
-        this.blendPose(ninja * 0.9)
+        this.blendPose(ninja * 0.7)
       }
     } else if (bodyW <= 0.01 && this.airW < 0.5 && this.dodgeW < 0.1 && this.attackW < 0.5) {
       // standing: a slightly lower, ready stance
@@ -271,6 +266,8 @@ export class ClipAnimator {
       this.pose.clear()
       for (const [ch, keys] of Object.entries(clip.tracks) as Array<[Channel, Key[]]>) this.pose.set(ch, sampleTrack(keys, u))
       this.blendPose(this.attackW)
+      // big, readable swings: exaggerate the keyed upper body (wider wind-ups, longer follow-through)
+      if (!clip.skill) for (const b of SWING_BONES) this.amp(b, 1 + 0.25 * this.attackW)
       const vis = ATTACK_FX[this.lastAttack]
       if (a.attack) {
         if (vis.hop) hop = hopCurve(u, vis.hop[0]) * vis.hop[1]
@@ -282,7 +279,7 @@ export class ClipAnimator {
     this.weaponHandW = Math.max(this.attackW, this.chargeW)
 
     // ---- additive layers on our bones ----
-    const lean = a.lean * 0.2 - a.skid * 0.35
+    const lean = a.lean * 0.08 - a.skid * 0.25
     if (Math.abs(lean) > 1e-3) this.mulLocal('spine', lean, 0, 0)
     if (frozen) {
       // impact tremble: the frozen frame shivers
@@ -301,8 +298,16 @@ export class ClipAnimator {
       const e = 1 - Math.pow(1 - Math.min(1, a.dodge * 1.1), 2.2)
       rotX = e * Math.PI * 2
     }
+    // whole-body lean into speed and acceleration, bank into turns (smoothed)
+    const groundW = (1 - this.airW) * (1 - this.dodgeW) * (1 - this.attackW)
+    const leanT = (move * (0.12 + 0.1 * this.sprintW) + a.lean * 0.12) * groundW
+    const bankT = MathUtils.clamp(-(a.turn ?? 0) * 0.03 * Math.min(1, a.speed / 3), -0.25, 0.25) * groundW
+    this.bodyLean += (leanT - this.bodyLean) * ease(14, tdt)
+    this.bodyBank += (bankT - this.bodyBank) * ease(12, tdt)
     this.rootOut.rotX = rotX + flip
     this.rootOut.rotY = spin
+    this.rootOut.tiltX = this.bodyLean
+    this.rootOut.tiltZ = this.bodyBank
     this.squash = Math.max(0, this.squash - tdt * 5)
     const sq = Math.sin(Math.min(1, this.squash) * Math.PI) * 0.08
     const st = MathUtils.clamp(hop, -0.1, 0.3)

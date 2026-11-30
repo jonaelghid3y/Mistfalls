@@ -8,7 +8,7 @@ import { AdditiveBlending, DoubleSide, Mesh, RingGeometry, ShaderMaterial } from
 import { events } from '../core/events'
 import { gameLoop } from '../core/loop'
 
-const MAX = 6
+const MAX = 10
 
 const VERT = /* glsl */ `
   varying vec2 vUv;
@@ -36,6 +36,7 @@ interface Ring {
   t: number
   life: number
   radius: number
+  inward: boolean
   alive: boolean
 }
 
@@ -57,7 +58,7 @@ export function ShockRings() {
       mesh.visible = false
       mesh.frustumCulled = false
       mesh.renderOrder = 11
-      return { mesh, mat, t: 0, life: 0.35, radius: 3, alive: false }
+      return { mesh, mat, t: 0, life: 0.35, radius: 3, inward: false, alive: false }
     })
   }, [])
 
@@ -68,6 +69,7 @@ export function ShockRings() {
         r.mesh.position.set(e.position.x, e.position.y + 0.06, e.position.z)
         r.radius = e.radius
         r.life = e.life
+        r.inward = !!e.inward
         r.t = 0
         r.alive = true
         r.mesh.visible = true
@@ -81,9 +83,11 @@ export function ShockRings() {
       if (!r.alive) continue
       r.t += dt
       const u = Math.min(1, r.t / r.life)
-      const s = r.radius * (0.25 + 0.75 * (1 - (1 - u) * (1 - u)))
+      // outward: a blast racing out; inward: energy rushing in to the centre
+      const e = 1 - (1 - u) * (1 - u)
+      const s = r.inward ? r.radius * (1 - 0.9 * e) : r.radius * (0.25 + 0.75 * e)
       r.mesh.scale.set(s, 1, s)
-      r.mat.uniforms.uFade!.value = 1 - u * u
+      r.mat.uniforms.uFade!.value = r.inward ? Math.sin(u * Math.PI) * 0.8 : 1 - u * u
       if (u >= 1) {
         r.alive = false
         r.mesh.visible = false

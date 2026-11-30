@@ -16,9 +16,11 @@ const T = ADVENTURER.movement
 
 describe('approachFactor', () => {
   it('reaches ~95 % of target in accelTime, independent of step size', () => {
+    // a fixed time constant that the step sizes divide evenly (the tuning may be snappier)
+    const tau = 0.2
     for (const dt of [1 / 30, 1 / 60, 1 / 144]) {
       let v = 0
-      for (let t = 0; t < T.accelTime - 1e-9; t += dt) v += (1 - v) * approachFactor(dt, T.accelTime)
+      for (let t = 0; t < tau - 1e-9; t += dt) v += (1 - v) * approachFactor(dt, tau)
       expect(v).toBeGreaterThan(0.93)
       expect(v).toBeLessThan(0.97)
     }
