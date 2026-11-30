@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, ShaderMaterial } from 'three'
+import { AdditiveBlending, BufferAttribute, Color, BufferGeometry, DoubleSide, Group, Mesh, ShaderMaterial } from 'three'
 import { events } from '../core/events'
 import { gameLoop } from '../core/loop'
 
@@ -24,6 +24,8 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform float uHead;
   uniform float uFade;
+  uniform vec3 uCol;
+  uniform float uWhite;
   varying vec2 vArc;
   void main() {
     float a = vArc.x;
@@ -37,7 +39,7 @@ const FRAG = /* glsl */ `
     // light only along the blade's edge: a razor rim with a thin violet haze inside it
     float edge = smoothstep(0.78, 0.98, r);
     float rim = smoothstep(0.9, 0.985, r) * (1.0 - smoothstep(0.985, 1.0, r));
-    vec3 col = mix(vec3(0.5, 0.38, 1.0), vec3(1.0), rim) * (1.0 + 2.5 * rim);
+    vec3 col = mix(uCol, vec3(1.0), rim * uWhite) * (1.0 + 2.5 * rim);
     float alpha = inside * tail * uFade * (0.06 + 0.5 * edge * edge + 0.6 * rim);
     if (alpha < 0.004) discard;
     gl_FragColor = vec4(col * alpha, alpha);
@@ -90,7 +92,7 @@ export function SlashArcs() {
         const mat = new ShaderMaterial({
           vertexShader: VERT,
           fragmentShader: FRAG,
-          uniforms: { uHead: { value: 0 }, uFade: { value: 1 } },
+          uniforms: { uHead: { value: 0 }, uFade: { value: 1 }, uCol: { value: new Color(0.5, 0.38, 1.0) }, uWhite: { value: 1 } },
           transparent: true,
           depthWrite: false,
           blending: AdditiveBlending,
@@ -126,6 +128,10 @@ export function SlashArcs() {
         s.tilt.rotation.set(0, 0, e.tilt)
         s.tilt.scale.set(e.dir, 1, 1)
         s.radius = e.radius
+        const col = e.color ?? [0.5, 0.38, 1.0]
+        ;(s.mat.uniforms.uCol!.value as Color).setRGB(col[0], col[1], col[2])
+        // the hero's cuts burn white at the edge; an enemy's keep their own colour
+        s.mat.uniforms.uWhite!.value = e.color ? 0.25 : 1
         s.life = e.life
         s.sweepT = e.sweepTime ?? e.life * 0.3
         s.t = 0

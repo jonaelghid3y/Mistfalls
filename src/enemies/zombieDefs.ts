@@ -47,6 +47,8 @@ export interface ZombieDef {
   grade: { tint: string; desat: number; rim: string }
   /** Below this share of its health it goes berserk: faster, shorter pauses (brute). */
   enrage?: number
+  /** A big visible sword sweep (knight): the arc's angle (deg), and how wide the hit is (min cos to the player). */
+  sweep?: { deg: number; cone: number; color: [number, number, number] }
   /** Hurls a rock at a player who keeps their distance (brute). */
   rock?: { min: number; max: number; cooldown: number; speed: number; force: number; size: number; damage: number; stun: number }
 }
@@ -93,10 +95,12 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     grade: { tint: '#9aa6c8', desat: 0.6, rim: '#ff5a3a' },
     charge: { min: 3, max: 12, cooldown: 4.5, scream: 0.75, speed: 8.5, time: 1.4, force: 13, damage: 3, stun: 1.1 },
     eyes: { x: 0.075, y: 0.66, z: 0.2, size: 0.09, color: '#ff3a1a' },
-    reach: 1.25,
-    attackTime: 1.25,
-    attackHitAt: 0.52,
-    style: { walkRate: 0.6, stride: 0.8, reachL: 1.15, reachR: 0, hunch: 0.15, sway: 0.12, limp: -1, attackClip: '1H_Melee_Attack_Chop' },
+    // a big two-handed sweep: a long wind-up you can read, then a wide cut
+    reach: 1.7,
+    attackTime: 1.65,
+    attackHitAt: 0.38,
+    sweep: { deg: 220, cone: -0.2, color: [1.0, 0.22, 0.12] },
+    style: { walkRate: 0.6, stride: 0.8, reachL: 1.15, reachR: 0, hunch: 0.15, sway: 0.12, limp: -1, attackClip: '2H_Melee_Attack_Slice' },
   },
   brute: {
     kind: 'brute',

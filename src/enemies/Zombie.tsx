@@ -437,6 +437,22 @@ export function Zombie({
       const u0 = st.attackT
       st.attackT += dt / def.attackTime
       st.facing += wrapAngle(toPlayer - st.facing) * Math.min(1, dt * (st.attackT < def.attackHitAt ? 4 : 0))
+      // the knight's sweep: a red crescent and a heavy whoosh just as the blade comes round
+      const lead = def.attackHitAt - 0.05
+      if (def.sweep && u0 < lead && st.attackT >= lead) {
+        events.emit('slashArc', {
+          position: { x: st.pos.x, y: t.y + 0.05, z: st.pos.z },
+          facing: st.facing,
+          tilt: 0.12,
+          dir: 1,
+          sweep: def.sweep.deg,
+          radius: def.reach + 0.15,
+          life: 0.42,
+          sweepTime: 0.13,
+          color: def.sweep.color,
+        })
+        zombieSfx.whoosh(st.pos.x, st.pos.z)
+      }
       if (u0 < def.attackHitAt && st.attackT >= def.attackHitAt) {
         const fx = Math.sin(st.facing)
         const fz = Math.cos(st.facing)
@@ -456,7 +472,7 @@ export function Zombie({
             const fall = 1 - 0.5 * (pd / def.slam)
             playerState.hitBy = { dirX: pd > 1e-3 ? px / pd : fx, dirZ: pd > 1e-3 ? pz / pd : fz, force: def.force * fall, damage: def.damage }
           }
-        } else if (dist < def.reach + 0.35 && ahead > 0.5 && !safe) {
+        } else if (dist < def.reach + 0.35 && ahead > (def.sweep?.cone ?? 0.5) && !safe) {
           playerState.hitBy = { dirX: dx / Math.max(dist, 1e-3), dirZ: dz / Math.max(dist, 1e-3), force: def.force, damage: def.damage }
         }
       }

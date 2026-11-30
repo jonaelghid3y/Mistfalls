@@ -12,6 +12,8 @@ import { useSettings } from '../state/settings'
 const SOUND_ENABLED = true
 const HERO_SOUNDS = false
 
+import { pub } from '../core/paths'
+
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
 let noiseBuf: AudioBuffer | null = null
@@ -37,7 +39,24 @@ function ac(): AudioContext | null {
 
 /** Call from a user gesture (click to play) so browsers allow audio. */
 export function unlockAudio(): void {
-  ac()
+  const c = ac()
+  if (c) loadSamples(c)
+}
+
+/** Recorded zombie voices (public/assets/audio/zombie). Loaded once audio is unlocked. */
+const SAMPLE_NAMES = ['scream', 'screech', 'king', 'roar', 'bite', 'groan1', 'groan2', 'groan3'] as const
+type SampleName = (typeof SAMPLE_NAMES)[number]
+const samples = new Map<SampleName, AudioBuffer>()
+let samplesAsked = false
+function loadSamples(c: AudioContext) {
+  if (samplesAsked) return
+  samplesAsked = true
+  for (const n of SAMPLE_NAMES)
+    fetch(pub(`/assets/audio/zombie/${n}.mp3`))
+      .then((r) => r.arrayBuffer())
+      .then((b) => c.decodeAudioData(b))
+      .then((buf) => samples.set(n, buf))
+      .catch(() => {})
 }
 
 let hitBus: AudioNode | null = null
@@ -407,6 +426,50 @@ function gasp(c: AudioContext, x: number, z: number, gain: number) {
   }
 }
 
+/**
+ * Play a recorded voice in the world: distance fall-off, left/right pan, the night echo,
+ * and a random pitch so no two sound the same. Returns false if it isn't loaded yet.
+ */
+function sample(
+  c: AudioContext,
+  name: SampleName,
+  x: number,
+  z: number,
+  o: { gain?: number; rate?: number; vary?: number; offset?: number; dur?: number; fade?: number; reach?: number } = {},
+): boolean {
+  const buf = samples.get(name)
+  if (!buf) return false
+  const dx = x - listener.x
+  const dz = z - listener.z
+  const fall = 1 / (1 + (Math.hypot(dx, dz) / (o.reach ?? 8)) ** 2)
+  if (fall < 0.03) return true
+  const t = c.currentTime + 0.005
+  const src = c.createBufferSource()
+  src.buffer = buf
+  src.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (o.vary ?? 0.07))
+  const g = c.createGain()
+  const vol = (o.gain ?? 1) * fall
+  const offset = o.offset ?? 0
+  const dur = Math.min(o.dur ?? buf.duration, buf.duration - offset) / src.playbackRate.value
+  const fade = Math.min(o.fade ?? 0.08, dur * 0.5)
+  g.gain.setValueAtTime(vol, t)
+  g.gain.setValueAtTime(vol, t + dur - fade)
+  g.gain.linearRampToValueAtTime(0.0001, t + dur)
+  const pan = c.createStereoPanner()
+  const ang = Math.atan2(dx, dz) - (listener.yaw + Math.PI)
+  pan.pan.value = Math.max(-0.85, Math.min(0.85, Math.sin(ang)))
+  src.connect(g).connect(pan).connect(master!)
+  const send = c.createGain()
+  send.gain.value = 0.18 + 0.4 * (1 - fall)
+  pan.connect(send).connect(reverb(c))
+  src.start(t, offset)
+  src.stop(t + dur + 0.02)
+  return true
+}
+
+const pick = <T,>(a: readonly T[]) => a[(Math.random() * a.length) | 0]!
+const GROANS = ['groan1', 'groan2', 'groan3'] as const
+
 export type ZombieVoice = 'boy' | 'knight' | 'brute'
 
 export const zombieSfx = {
@@ -414,6 +477,10 @@ export const zombieSfx = {
   scream(kind: ZombieVoice, x: number, z: number, loud = 1) {
     const c = ac()
     if (!c) return
+    // the real screams belong to the knight and the boss; the small dead snarl and roar
+    if (kind === 'brute' && sample(c, 'king', x, z, { gain: 1.1 * loud, rate: 0.92, vary: 0.04, reach: 14, fade: 1.2 })) return
+    if (kind === 'knight' && sample(c, Math.random() < 0.5 ? 'scream' : 'screech', x, z, { gain: 0.95 * loud, vary: 0.06, dur: 3.2, fade: 0.9, reach: 11 })) return
+    if (kind === 'boy' && sample(c, 'roar', x, z, { gain: 0.9 * loud, rate: 1.12, vary: 0.08, dur: 2.2, fade: 0.6, reach: 9 })) return
     // a sharp, ragged in-breath first: the half second before it screams
     gasp(c, x, z, 0.35 * loud)
     const at = 0.32
@@ -436,13 +503,28 @@ export const zombieSfx = {
   attack(kind: ZombieVoice, x: number, z: number) {
     const c = ac()
     if (!c) return
+    if (kind === 'brute' && sample(c, 'roar', x, z, { gain: 1, rate: 0.72, vary: 0.05, offset: 0.1, dur: 1.4, fade: 0.4, reach: 12 })) return
+    if (sample(c, 'bite', x, z, { gain: kind === 'knight' ? 0.85 : 0.75, rate: kind === 'knight' ? 0.85 : 1.05, vary: 0.1 })) return
     const p = kind === 'brute' ? 0.55 : kind === 'knight' ? 0.85 : 1.15
     voice(c, { pitch: [[0, 150 * p], [0.12, 190 * p], [0.45, 95 * p]], dur: 0.5, from: [650, 1150, 2400], to: [500, 900, 2200], fry: [30, 0.7], breath: 0.8, gain: 0.55, drive: 12, attack: 0.015, ring: 67, wander: 0.05, fg: [0.8, 1, 0.7] }, x, z)
+  },
+  /** A heavy blade cutting the air (the knight's big sweep). */
+  whoosh(x: number, z: number) {
+    const c = ac()
+    if (!c) return
+    const d = Math.hypot(x - listener.x, z - listener.z)
+    const fall = 1 / (1 + (d / 9) ** 2)
+    if (fall < 0.03) return
+    const t = c.currentTime
+    noise(c, t, 0.32, 300, 1800, 1.4, 0.55 * fall, 'bandpass', master!, 0.18)
+    noise(c, t + 0.1, 0.22, 2400, 900, 1.2, 0.3 * fall, 'bandpass', master!, 0.06)
   },
   /** Low hungry groan now and then while it closes in. */
   groan(kind: ZombieVoice, x: number, z: number) {
     const c = ac()
     if (!c) return
+    const r = kind === 'brute' ? 0.7 : kind === 'knight' ? 0.85 : 1
+    if (sample(c, pick(GROANS), x, z, { gain: 0.45, rate: r, vary: 0.1, offset: Math.random() * 0.6, dur: 1.2 + Math.random() * 0.8, fade: 0.4, reach: 6 })) return
     const p = kind === 'brute' ? 0.6 : kind === 'knight' ? 0.85 : 1
     const dur = 0.9 + Math.random() * 0.7
     voice(c, { pitch: [[0, 105 * p], [dur * 0.4, 125 * p], [dur, 78 * p]], dur, from: [480, 850, 2200], to: [620, 1000, 2300], fry: [22, 0.85], breath: 0.5, gain: 0.16, drive: 6, attack: 0.15, wander: 0.04 }, x, z)
@@ -451,6 +533,8 @@ export const zombieSfx = {
   pain(kind: ZombieVoice, x: number, z: number) {
     const c = ac()
     if (!c) return
+    const r = kind === 'brute' ? 0.75 : kind === 'knight' ? 0.95 : 1.2
+    if (sample(c, pick(GROANS), x, z, { gain: 0.55, rate: r, vary: 0.12, offset: 0.2 + Math.random() * 1.2, dur: 0.32, fade: 0.12 })) return
     const p = kind === 'brute' ? 0.6 : kind === 'knight' ? 0.9 : 1.2
     voice(c, { pitch: [[0, 230 * p], [0.18, 130 * p]], dur: 0.24, from: [700, 1200, 2500], to: [600, 1000, 2400], fry: [35, 0.6], breath: 0.5, gain: 0.22, drive: 6, attack: 0.01 }, x, z)
   },

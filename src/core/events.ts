@@ -40,7 +40,7 @@ export interface GameEvents {
    * A crescent of light swept round a swordsman along a cut. tilt rolls the cut plane about
    * the forward axis (0 flat, ±0.6 diagonal); dir 1 cuts right-to-left, -1 left-to-right.
    */
-  slashArc: { position: Vec3Like; facing: number; tilt: number; dir: 1 | -1; sweep: number; radius: number; life: number; sweepTime?: number }
+  slashArc: { position: Vec3Like; facing: number; tilt: number; dir: 1 | -1; sweep: number; radius: number; life: number; sweepTime?: number; color?: [number, number, number] }
   /** Cracked, broken earth where something dug its way out of the ground. */
   crater: { position: Vec3Like; radius: number }
   /** R: a giant slash wave leaves the blade. */
