@@ -331,9 +331,40 @@ function subPrimitive(tris: number[]): { prim: Primitive; base: [number, number,
 }
 
 const tris = (p: Primitive) => p.getIndices()!.getCount() / 3
+// --error e: allow more shape error (foliage of many loose strands won't reach its budget otherwise)
+const ERR = args.includes('--error') ? Number(args[args.indexOf('--error') + 1]) : 0
+// --prune: after the normal pass, let the simplifier drop tiny loose pieces too (a willow's
+// thousands of loose leaf strands lock the normal simplifier long before the budget)
+const PRUNE = args.includes('--prune')
 function simplify(p: Primitive, target: number) {
   const n = tris(p)
-  if (target < n) simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: target / n, error: target < 2000 ? 0.05 : 0.02 })
+  if (target < n) simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: target / n, error: ERR || (target < 2000 ? 0.05 : 0.02) })
+  if (PRUNE && tris(p) > target * 1.1) pruned(p, target)
+}
+function pruned(p: Primitive, target: number) {
+  const idx = Uint32Array.from(p.getIndices()!.getArray()!)
+  const posArr = p.getAttribute('POSITION')!.getArray() as Float32Array
+  // UV seams split the vertices; 'Permissive' lets edges collapse across them (UVs weigh in)
+  const uv = p.getAttribute('TEXCOORD_0')!.getArray() as Float32Array
+  const [next] = MeshoptSimplifier.simplifyWithAttributes(idx, posArr, 3, uv, 2, [0.3, 0.3], null, target * 3, ERR || 0.05, ['Prune', 'Permissive'])
+  // keep only the vertices still in use
+  const remap = new Int32Array(posArr.length / 3).fill(-1)
+  let used = 0
+  const outIdx = new Uint32Array(next.length)
+  for (let i = 0; i < next.length; i++) {
+    const v = next[i]!
+    if (remap[v] === -1) remap[v] = used++
+    outIdx[i] = remap[v]!
+  }
+  for (const sem of p.listSemantics()) {
+    const a = p.getAttribute(sem)!
+    const src = a.getArray()!
+    const k = a.getElementSize()
+    const dst = new (src.constructor as Float32ArrayConstructor)(used * k)
+    for (let v = 0; v < remap.length; v++) if (remap[v]! >= 0) for (let c = 0; c < k; c++) dst[remap[v]! * k + c] = src[v * k + c]!
+    p.setAttribute(sem, out.createAccessor().setType(a.getType()).setArray(dst))
+  }
+  p.setIndices(out.createAccessor().setType('SCALAR').setArray(outIdx))
 }
 function clonePrim(p: Primitive) {
   const c = out.createPrimitive().setMaterial(mat)

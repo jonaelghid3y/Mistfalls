@@ -113,14 +113,11 @@ function trailside(): PropPlacement[] {
         const wd = walkDist(x, z)
         if (wd < 0.3 || wd > 3 || inWater(x, z, 0.5)) continue
         const crystal = r() < 0.2
-        out.push({
-          kit: KITS.magic,
-          name: crystal ? (r() < 0.5 ? 'crystal_a' : 'crystal_b') : 'mushrooms',
-          pos: at(x, z, 0.08),
-          rotY: r() * Math.PI * 2,
-          scale: M * (crystal ? 0.55 : 0.6 + r() * 0.25),
-          solid: 0,
-        })
+        out.push(
+          crystal
+            ? { kit: KITS.magic, name: r() < 0.5 ? 'crystal_a' : 'crystal_b', pos: at(x, z, 0.08), rotY: r() * Math.PI * 2, scale: M * 0.55, solid: 0 }
+            : { kit: KITS.glowshroom, name: 'glowshroom', pos: at(x, z, 0.06), rotY: r() * Math.PI * 2, scale: 2.2 + r() * 0.9, solid: 0 },
+        )
         if (out.length >= 18) return out
       }
       next = d - len
@@ -131,6 +128,7 @@ function trailside(): PropPlacement[] {
 
 export function Landmarks() {
   const magicKit = useKit(KITS.magic)
+  const shroomKit = useKit(KITS.glowshroom)
   const items = useMemo(() => ({ graves: churchyard(), magic: magic() }), [])
   // the magic kit glows a little in its own colours (mushroom caps, crystals)
   useMemo(() => {
@@ -141,6 +139,22 @@ export function Landmarks() {
     mat.emissiveIntensity = 0.55
     mat.needsUpdate = true
   }, [magicKit])
+  // the toadstool caps glow softly violet (only the brighter, pinker texels)
+  useMemo(() => {
+    const mat = shroomKit.values().next().value?.material as MeshStandardMaterial | undefined
+    if (!mat || mat.userData.glow) return
+    mat.userData.glow = true
+    mat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        { vec3 c = diffuseColor.rgb; float pink = smoothstep(0.05, 0.2, c.r - c.g) * smoothstep(0.25, 0.55, c.b);
+          totalEmissiveRadiance += c * pink * 1.6 + vec3(0.6, 0.3, 1.0) * pink * 0.15; }`,
+      )
+    }
+    mat.customProgramCacheKey = () => 'glowshroom'
+    mat.needsUpdate = true
+  }, [shroomKit])
   const [tx, tz] = LANDMARKS.tower
   const [lx, lz] = LANDMARKS.lanternTree
   return (
@@ -148,7 +162,8 @@ export function Landmarks() {
       <KitProp kit={KITS.tower} name="clock_tower" pos={at(tx, tz - 1, 0.3)} rotY={0} scale={18} solid={0.55} solidH={0.9} />
       <KitProp kit={KITS.lanternTree} name="lantern_tree" pos={at(lx, lz, 0.2)} rotY={-0.6} scale={8.5} solid={0.18} solidH={0.5} />
       <KitBatch kit={KITS.graveyard} items={items.graves} />
-      <KitBatch kit={KITS.magic} items={items.magic} />
+      <KitBatch kit={KITS.magic} items={items.magic.filter((p) => p.kit === KITS.magic)} />
+      <KitBatch kit={KITS.glowshroom} items={items.magic.filter((p) => p.kit === KITS.glowshroom)} />
     </>
   )
 }

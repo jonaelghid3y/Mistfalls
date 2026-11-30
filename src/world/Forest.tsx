@@ -25,11 +25,11 @@ import { WALL_GROUPS } from './groups'
 import { KITS, addWindowGlow, useKit } from './kit'
 import { BOUNDS, BRIDGE, JETTY, LANDMARKS, cliffZ, inWater, onDeck, rng, terrainHeight, walkDist, riverAt } from './level'
 
-type Kind = 'fir' | 'oak' | 'dead' | 'birch' | 'rock'
+type Kind = 'fir' | 'oak' | 'dead' | 'birch' | 'willow' | 'rock'
 /** Tripo tree kit piece per kind. */
-const PIECE: Record<Exclude<Kind, 'rock'>, string> = { fir: 'fir', oak: 'oak', dead: 'dead_tree', birch: 'birch' }
+const PIECE: Record<Exclude<Kind, 'rock'>, string> = { fir: 'fir', oak: 'oak', dead: 'dead_tree', birch: 'birch', willow: 'willow' }
 /** Height in metres the tree is scaled to (before the per-tree variation). */
-const HEIGHT: Record<Exclude<Kind, 'rock'>, number> = { fir: 10.5, oak: 8, dead: 8.5, birch: 9 }
+const HEIGHT: Record<Exclude<Kind, 'rock'>, number> = { fir: 10.5, oak: 8, dead: 8.5, birch: 9, willow: 7 }
 
 function tint(g: BufferGeometry, c: string, vary = 0, seed = 1) {
   const geo = g.index ? g.toNonIndexed() : g
@@ -129,7 +129,8 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
     if (up > -1.5 && up < 5) return
     // the far forest thins out (the fog covers it anyway)
     if (!edge && wd > 14 && r() < 0.45) return
-    const kind = pick(x, z)
+    // purple weeping willows stand where you'll see them: by the paths and clearings
+    const kind = wd > 3.5 && wd < 10 && !edge && r() < 0.25 ? 'willow' : pick(x, z)
     out.push({ kind, x, y: terrainHeight(x, z) - 0.25, z, rot: r() * Math.PI * 2, s: 0.8 + r() * 0.65 + (edge ? 0 : Math.min(0.35, wd * 0.02)) })
   }
   // a jittered grid fills the forest
@@ -165,7 +166,7 @@ const WIND = /* glsl */ `
   }`
 
 /** The kit's own material (same grading as the houses: rough, no metal, lantern glow) plus wind. */
-function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }) {
+function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }, orbs = false) {
   const m = new MeshStandardMaterial().copy(base)
   addWindowGlow(
     m,
@@ -194,6 +195,12 @@ function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }) {
         }`,
       ).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vLeaf * diffuseColor.rgb * 0.3;')
         .replace('#include <common>', '#include <common>\nfloat vLeaf = 0.0;')
+      // the willow's little light orbs (its brightest texels) glow
+      if (orbs)
+        sh.fragmentShader = sh.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\n{ float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); totalEmissiveRadiance += vec3(1.0, 0.92, 1.0) * smoothstep(0.6, 0.85, lum) * 2.2 + diffuseColor.rgb * 0.12; }',
+        )
       // trees between the camera and the player dissolve (dithered), so the narrow forest
       // paths never turn into a screen full of bark
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTreeW;').replace(
@@ -207,7 +214,7 @@ function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }) {
         }`,
       )
     },
-    'kit-glow-wind',
+    orbs ? 'kit-glow-wind-orbs' : 'kit-glow-wind',
   )
   return m
 }
@@ -218,6 +225,7 @@ function forestData() {
   if (!dataCache) {
     const { boxes, wall, nx } = edgeCells()
     dataCache = { boxes, trees: scatterTrees(wall, nx) }
+    if (import.meta.env.DEV) Object.assign(window, { __forest: dataCache })
   }
   return dataCache
 }
@@ -252,19 +260,20 @@ interface KindSet {
  */
 export function ForestTrees() {
   const kit = useKit(KITS.trees)
+  const willowKit = useKit(KITS.willow)
   const camera = useThree((st) => st.camera)
   const { sets, rocks, uTime } = useMemo(() => {
     const { trees } = forestData()
     const uTime = { value: 0 }
     const sets: KindSet[] = []
     let mat: MeshStandardMaterial | null = null
-    for (const kind of ['fir', 'oak', 'dead', 'birch'] as const) {
-      const piece = kit.get(PIECE[kind])
+    for (const kind of ['fir', 'oak', 'dead', 'birch', 'willow'] as const) {
+      const piece = (kind === 'willow' ? willowKit : kit).get(PIECE[kind])
       if (!piece) continue
-      mat ??= treeMaterial(piece.material as MeshStandardMaterial, uTime)
+      const m = kind === 'willow' ? treeMaterial(piece.material as MeshStandardMaterial, uTime, true) : (mat ??= treeMaterial(piece.material as MeshStandardMaterial, uTime))
       const list = trees.filter((t) => t.kind === kind)
-      const near = new InstancedMesh(piece.geometry, mat, list.length)
-      const far = new InstancedMesh(piece.far ?? piece.geometry, mat, list.length)
+      const near = new InstancedMesh(piece.geometry, m, list.length)
+      const far = new InstancedMesh(piece.far ?? piece.geometry, m, list.length)
       for (const m of [near, far]) {
         m.count = 0
         m.frustumCulled = false
@@ -287,7 +296,7 @@ export function ForestTrees() {
     rocks.computeBoundingSphere()
     rocks.receiveShadow = true
     return { sets, rocks, uTime }
-  }, [kit])
+  }, [kit, willowKit])
 
   const st = useMemo(() => ({ t: 1, m: new Matrix4(), q: new Quaternion(), s: new Vector3(), p: new Vector3(), up: new Vector3(0, 1, 0) }), [])
   useFrame((_, dt) => {

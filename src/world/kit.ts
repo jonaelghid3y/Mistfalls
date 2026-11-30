@@ -17,6 +17,8 @@ export const KITS = {
   trees: pub('/assets/models/levels/trees.glb'),
   graveyard: pub('/assets/models/levels/graveyard.glb'),
   magic: pub('/assets/models/levels/magic.glb'),
+  willow: pub('/assets/models/levels/willow.glb'),
+  glowshroom: pub('/assets/models/levels/glowshroom.glb'),
 }
 
 export interface KitPiece {

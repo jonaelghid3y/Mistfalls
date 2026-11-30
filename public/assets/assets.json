@@ -1,12 +1,52 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-30T16:58:14.440Z",
-  "totalBytes": 22124246,
+  "generatedAt": "2026-11-30T20:20:57.037Z",
+  "totalBytes": 24431524,
   "assets": [
     {
       "url": "/assets/anims/kaykit_humanoid.glb",
       "bytes": 2260044,
       "kind": "model"
+    },
+    {
+      "url": "/assets/audio/zombie/bite.mp3",
+      "bytes": 5059,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/groan1.mp3",
+      "bytes": 21777,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/groan2.mp3",
+      "bytes": 18225,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/groan3.mp3",
+      "bytes": 19061,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/king.mp3",
+      "bytes": 42884,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/roar.mp3",
+      "bytes": 34943,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/scream.mp3",
+      "bytes": 43720,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/screech.mp3",
+      "bytes": 29301,
+      "kind": "audio"
     },
     {
       "url": "/assets/hdri/night.exr",
@@ -44,6 +84,11 @@
       "kind": "model"
     },
     {
+      "url": "/assets/models/levels/glowshroom.glb",
+      "bytes": 983256,
+      "kind": "model"
+    },
+    {
       "url": "/assets/models/levels/graveyard.glb",
       "bytes": 1123368,
       "kind": "model"
@@ -66,6 +111,11 @@
     {
       "url": "/assets/models/levels/village_kit.glb",
       "bytes": 4894848,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/willow.glb",
+      "bytes": 1109052,
       "kind": "model"
     },
     {
