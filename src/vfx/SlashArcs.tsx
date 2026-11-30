@@ -131,7 +131,7 @@ export function SlashArcs() {
         const col = e.color ?? [0.5, 0.38, 1.0]
         ;(s.mat.uniforms.uCol!.value as Color).setRGB(col[0], col[1], col[2])
         // the hero's cuts burn white at the edge; an enemy's keep their own colour
-        s.mat.uniforms.uWhite!.value = e.color ? 0.25 : 1
+        s.mat.uniforms.uWhite!.value = e.white ?? (e.color ? 0.25 : 1)
         s.life = e.life
         s.sweepT = e.sweepTime ?? e.life * 0.3
         s.t = 0

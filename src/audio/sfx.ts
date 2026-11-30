@@ -529,17 +529,46 @@ export const zombieSfx = {
     const p = kind === 'brute' ? 0.55 : kind === 'knight' ? 0.85 : 1.15
     voice(c, { pitch: [[0, 150 * p], [0.12, 190 * p], [0.45, 95 * p]], dur: 0.5, from: [650, 1150, 2400], to: [500, 900, 2200], fry: [30, 0.7], breath: 0.8, gain: 0.55, drive: 12, attack: 0.015, ring: 67, wander: 0.05, fg: [0.8, 1, 0.7] }, x, z)
   },
-  /** A heavy blade cutting the air (the knight's big sweep). */
-  whoosh(x: number, z: number) {
+  /**
+   * A heavy blade cutting the air (the knight's big sweeps): Jonael's big swing with the
+   * heavy one pitched down under it for weight, and a low push of air.
+   */
+  whoosh(x: number, z: number, big = 1) {
     const c = ac()
     if (!c) return
     const d = Math.hypot(x - listener.x, z - listener.z)
-    const fall = 1 / (1 + (d / 9) ** 2)
+    const fall = 1 / (1 + (d / 10) ** 2)
     if (fall < 0.03) return
-    if (sample(c, 'swing_big', x, z, { gain: 0.85, vary: 0.06, reach: 10 })) return
     const t = c.currentTime
+    const got = sample(c, 'swing_big', x, z, { gain: 1.1 * big, rate: 0.9, vary: 0.05, reach: 12 })
+    sample(c, 'swing_heavy', x, z, { gain: 0.8 * big, rate: 0.72, vary: 0.05, reach: 12 })
+    noise(c, t, 0.4, 180, 900, 0.9, 0.35 * fall * big, 'lowpass', master!, 0.12)
+    if (got) return
     noise(c, t, 0.32, 300, 1800, 1.4, 0.55 * fall, 'bandpass', master!, 0.18)
     noise(c, t + 0.1, 0.22, 2400, 900, 1.2, 0.3 * fall, 'bandpass', master!, 0.06)
+  },
+  /** The knight's blade landing on you: a heavy cut and a thump you feel. */
+  cleave(x: number, z: number) {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    sample(c, 'hit_heavy', x, z, { gain: 1, rate: 0.85, vary: 0.05, reach: 12 })
+    slash(c, t, true, 0.6, true)
+    tone(c, t, 0.25, 110, 40, 0.5, 'sine', bus(c))
+  },
+  /** The leaping slam hitting the ground: a deep boom, cracking stone, a rumble after. */
+  slam(x: number, z: number) {
+    const c = ac()
+    if (!c) return
+    const d = Math.hypot(x - listener.x, z - listener.z)
+    const fall = 1 / (1 + (d / 14) ** 2)
+    if (fall < 0.03) return
+    const t = c.currentTime
+    const o = bus(c)
+    sample(c, 'hit_heavy', x, z, { gain: 1, rate: 0.6, vary: 0.04, reach: 14 })
+    tone(c, t, 0.7, 85, 28, 0.85 * fall, 'sine', o)
+    noise(c, t, 0.12, 3200, 900, 0.8, 0.45 * fall, 'bandpass', o, 0.002)
+    noise(c, t + 0.03, 1.3, 700, 60, 0.5, 0.55 * fall, 'lowpass', o, 0.01)
   },
   /** Low hungry groan now and then while it closes in. */
   groan(kind: ZombieVoice, x: number, z: number) {

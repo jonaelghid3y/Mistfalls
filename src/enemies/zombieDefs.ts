@@ -110,7 +110,8 @@ export const ZOMBIES: Record<ZombieKind, ZombieDef> = {
     // chop, then a leaping slam that cracks the street
     combo: [
       { clip: 'k1', time: 1.1, hitAt: 0.5, reach: 1.8, lunge: 1.4, damage: 2, force: 7, tilt: 0.55, arc: 200 },
-      { clip: 'k2', time: 1.5, hitAt: 0.46, reach: 1.9, lunge: 2.2, damage: 3, force: 9, tilt: 1.45, arc: 160 },
+      // the high spin: blade up overhead, then a full turn through everything around him
+      { clip: 'k2', time: 1.6, hitAt: 0.55, reach: 2.2, lunge: 1.8, damage: 3, force: 10, tilt: 0.1, arc: 340 },
       { clip: 'k3', time: 1.85, hitAt: 0.6, reach: 2.0, lunge: 3.2, damage: 4, force: 14, slam: 2.6 },
     ],
     style: { walkRate: 0.6, stride: 0.8, reachL: 1.15, reachR: 0, hunch: 0.15, sway: 0.12, limp: -1, attackClip: '2H_Melee_Attack_Slice' },

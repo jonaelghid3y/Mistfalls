@@ -28,6 +28,7 @@ import { playerState } from '../player/playerState'
 import { wrapAngle } from '../player/controller'
 import { burst, eruptDirt } from '../vfx/particles'
 import { addTrauma } from '../camera/cameraState'
+import { flash, impactFrame } from '../vfx/screenFx'
 import { ZombieAnimator, type ZombieAnimIn } from './zombieAnimator'
 import { partGeometry, prepareZombieGeometry } from './zombieMesh'
 import type { ZombieDef } from './zombieDefs'
@@ -466,44 +467,57 @@ export function Zombie({
         vx = Math.sin(st.facing) * step.lunge
         vz = Math.cos(st.facing) * step.lunge
       }
-      // the knight's sweep: a red crescent and a heavy whoosh just as the blade comes round
-      const lead = A.hitAt - 0.05
-      if (def.sweep && !A.slam && u0 < lead && st.attackT >= lead) {
-        events.emit('slashArc', {
-          position: { x: st.pos.x, y: t.y + 0.05, z: st.pos.z },
-          facing: st.facing,
-          tilt: step?.tilt ?? 0.12,
-          dir: st.comboStep % 2 ? -1 : 1,
-          sweep: step?.arc ?? def.sweep.deg,
-          radius: A.reach + 0.15,
-          life: 0.42,
-          sweepTime: 0.13,
-          color: def.sweep.color,
-        })
-        zombieSfx.whoosh(st.pos.x, st.pos.z)
+      // the knight's sweep, cut like the hero's: a snap-fast crescent burning white at the
+      // edge with a red echo behind it, a heavy whoosh, and the camera feels it when close
+      const lead = A.hitAt - 0.06
+      if (def.sweep && (step || !A.slam) && u0 < lead && st.attackT >= lead) {
+        const big = step ? 1 + st.comboStep * 0.15 : 1
+        const tilt = A.slam ? 1.5 : (step?.tilt ?? 0.12)
+        const dir = st.comboStep % 2 ? -1 : 1
+        const sweep = A.slam ? 150 : (step?.arc ?? def.sweep.deg)
+        const r = (A.reach + 0.5) * big
+        const pos = { x: st.pos.x, y: t.y + 0.1, z: st.pos.z }
+        events.emit('slashArc', { position: pos, facing: st.facing, tilt, dir, sweep, radius: r, life: 0.4, sweepTime: 0.06, color: def.sweep.color, white: 0.75 })
+        events.emit('slashArc', { position: pos, facing: st.facing, tilt, dir, sweep: sweep + 20, radius: r * 1.22, life: 0.55, sweepTime: 0.09, color: [0.7, 0.05, 0.05], white: 0 })
+        zombieSfx.whoosh(st.pos.x, st.pos.z, big)
+        addTrauma(0.14 * big * MathUtils.clamp(1 - dist / 7, 0, 1))
       }
       if (u0 < A.hitAt && st.attackT >= A.hitAt) {
         const fx = Math.sin(st.facing)
         const fz = Math.cos(st.facing)
         const ahead = (dx * fx + dz * fz) / Math.max(dist, 1e-3)
         const safe = playerState.invulnerable || playerState.dodging
+        let landed = false
         if (A.slam) {
           // ground slam: the blow hits the street ahead and a shockwave rolls out from there
           tmp.v.set(st.pos.x + fx * A.reach * 0.8, t.y - def.height * 0.5, st.pos.z + fz * A.reach * 0.8)
           events.emit('shockRing', { position: { x: tmp.v.x, y: tmp.v.y + 0.05, z: tmp.v.z }, radius: A.slam, life: 0.45 })
-          for (let i = 0; i < 3; i++) burst('stone', tmp.v, Math.random() - 0.5, Math.random() - 0.5, true, tmp.v.y)
-          if (step) zombieSfx.whoosh(st.pos.x, st.pos.z)
+          events.emit('crater', { position: { x: tmp.v.x, y: tmp.v.y, z: tmp.v.z }, radius: 1.3 })
+          for (let i = 0; i < 4; i++) burst('stone', tmp.v, Math.random() - 0.5, Math.random() - 0.5, true, tmp.v.y)
+          zombieSfx.slam(tmp.v.x, tmp.v.z)
           const px = playerState.position.x - tmp.v.x
           const pz = playerState.position.z - tmp.v.z
           const pd = Math.hypot(px, pz)
           // the ground shakes for anyone close, more the nearer the blow
-          addTrauma(0.6 * MathUtils.clamp(1 - pd / (A.slam * 4), 0, 1))
+          const near = MathUtils.clamp(1 - pd / (A.slam * 4), 0, 1)
+          addTrauma(0.75 * near)
+          if (near > 0.4) flash(0.25 * near, 0.18)
           if (pd < A.slam && !safe) {
             const fall = 1 - 0.5 * (pd / A.slam)
             playerState.hitBy = { dirX: pd > 1e-3 ? px / pd : fx, dirZ: pd > 1e-3 ? pz / pd : fz, force: A.force * fall, damage: A.damage }
+            landed = true
           }
-        } else if (dist < A.reach + 0.35 && ahead > (def.sweep?.cone ?? 0.5) && !safe) {
+        } else if (dist < A.reach + 0.35 && ahead > ((step?.arc ?? 0) > 300 ? -1 : (def.sweep?.cone ?? 0.5)) && !safe) {
           playerState.hitBy = { dirX: dx / Math.max(dist, 1e-3), dirZ: dz / Math.max(dist, 1e-3), force: A.force, damage: A.damage }
+          landed = true
+        }
+        if (landed && step) {
+          // the blade bites: freeze both for a beat, an impact frame and a heavy cut
+          const ms = 70 + st.comboStep * 30
+          gameLoop.hitStop([st.id, 'player'], ms)
+          impactFrame(0.05 + st.comboStep * 0.015)
+          addTrauma(0.35 + st.comboStep * 0.1)
+          zombieSfx.cleave(st.pos.x, st.pos.z)
         }
       }
       if (st.attackT >= 1) {
