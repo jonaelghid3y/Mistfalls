@@ -215,11 +215,13 @@ export const sfx = {
     noise(c, c.currentTime, big ? 0.24 : 0.16, 400, 1400, 1.1, big ? 0.35 : 0.25, 'bandpass', master!, 0.04)
   },
   /** A spoken line, close and dry-ish (the hero's own voice, not out in the world). */
-  say(line: VoiceLine) {
+  say(line: VoiceLine): boolean {
     const c = ac()
-    if (!c) return
-    sample(c, line, listener.x, listener.z, { gain: 1, vary: 0 })
+    if (!c) return false
+    // false while the clip is still loading: the caller tries again
+    return sample(c, line, listener.x, listener.z, { gain: 1.5, vary: 0 })
   },
+
   /** The charged aura's roar: a loop of rushing air and a low electric drone, faded to
    * `level` (0 silences it; the nodes stay built and idle). */
   aura(level: number) {

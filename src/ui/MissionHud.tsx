@@ -40,6 +40,7 @@ export function MissionHud() {
     let said = false
     let t0 = 0
     let shown = 0
+    let voiced = false
     const tick = () => {
       raf = requestAnimationFrame(tick)
       const box = dlg.current
@@ -50,10 +51,12 @@ export function MissionHud() {
         said = true
         t0 = performance.now()
         box.classList.add('dialogue--open')
-        sfx.say('hero_wrong')
+        voiced = false
       }
       if (!said || !t0) return
       const s = (performance.now() - t0) / 1000
+      // the voice starts with the text; if the clip is still loading, it catches up briefly
+      if (!voiced && s < 1.5) voiced = sfx.say('hero_wrong')
       const n = Math.min(LINE.length, Math.floor(s * TYPE_CPS))
       if (n !== shown) {
         shown = n
