@@ -31,7 +31,7 @@ export interface KitPiece {
 }
 
 /** Beyond this distance (metres) pieces with a far LOD switch to it. */
-export const LOD_DISTANCE = 26
+export const LOD_DISTANCE = 20
 
 const cache = new WeakMap<Object3D, Map<string, KitPiece>>()
 

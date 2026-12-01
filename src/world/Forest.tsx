@@ -11,6 +11,8 @@ import { RigidBody, TrimeshCollider } from '@react-three/rapier'
 import { useMemo } from 'react'
 import { useThree } from '@react-three/fiber'
 import {
+  Frustum,
+  Sphere,
   BufferGeometry,
   Color,
   DodecahedronGeometry,
@@ -392,7 +394,12 @@ const FAR = 46
 /** Trees within this of the hero cast shadow cards (covers the moon's shadow square). */
 const SHADOW_R = 52
 
+/** A placed tree's height in metres. */
+const HEIGHT_OF = (set: KindSet, t: Placed) => set.height * t.s
+
 interface KindSet {
+  /** The kit piece's height times the kind's scale (metres at s = 1). */
+  height: number
   list: Placed[]
   /** 1 while drawn as the full mesh (with hysteresis), per tree. */
   isNear: Uint8Array
@@ -435,7 +442,7 @@ export function ForestTrees() {
         m.frustumCulled = false
         m.receiveShadow = true
       }
-      sets.push({ list, isNear: new Uint8Array(list.length), near, far, shadow, scale: HEIGHT[kind] / piece.size.y })
+      sets.push({ height: HEIGHT[kind], list, isNear: new Uint8Array(list.length), near, far, shadow, scale: HEIGHT[kind] / piece.size.y })
     }
     // boulders stay simple code-built rocks
     const rockList = trees.filter((t) => t.kind === 'rock')
@@ -453,7 +460,7 @@ export function ForestTrees() {
     return { sets, rocks, uTime }
   }, [kit, willowKit])
 
-  const st = useMemo(() => ({ t: 1, m: new Matrix4(), q: new Quaternion(), s: new Vector3(), p: new Vector3(), up: new Vector3(0, 1, 0) }), [])
+  const st = useMemo(() => ({ t: 1, fr: new Frustum(), pv: new Matrix4(), sp: new Sphere(), m: new Matrix4(), q: new Quaternion(), s: new Vector3(), p: new Vector3(), up: new Vector3(0, 1, 0) }), [])
   useFrame((_, dt) => {
     uTime.value += Math.min(dt, 0.05)
     uPlayer.value.set(playerState.position.x, playerState.position.y + 0.5, playerState.position.z)
@@ -462,6 +469,9 @@ export function ForestTrees() {
     st.t = 0
     const cx = camera.position.x
     const cz = camera.position.z
+    // only what the camera can see gets drawn (with slack, since this runs every 0.1 s and the
+    // camera can turn in between); shadow cards are kept regardless
+    st.fr.setFromProjectionMatrix(st.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     const px = playerState.position.x
     const pz = playerState.position.z
     for (const set of sets) {
@@ -479,10 +489,15 @@ export function ForestTrees() {
         st.m.compose(st.p.set(t.x, t.y, t.z), st.q, st.s)
         if (sd < SHADOW_R) set.shadow.setMatrixAt(sh++, st.m)
         if (d > FAR) continue
+        const h = HEIGHT_OF(set, t)
+        st.sp.center.set(t.x, t.y + h * 0.5, t.z)
+        st.sp.radius = h * 0.6 + 4
+        const seen = st.fr.intersectsSphere(st.sp)
         // detail goes by the hero's distance, not the camera's: swinging the camera round
         // him then never swaps trees, only walking does, and with slack either way
         const nd = sd < NEAR ? 1 : sd > NEAR + NEAR_HYST ? 0 : set.isNear[i]!
         set.isNear[i] = nd
+        if (!seen) continue
         if (nd) set.near.setMatrixAt(n++, st.m)
         else set.far.setMatrixAt(f++, st.m)
       }

@@ -3,12 +3,14 @@ import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import {
   DoubleSide,
+  Frustum,
   Group,
   InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
   Plane,
   Quaternion,
+  Sphere,
   Vector3,
   Vector4,
   type Material,
@@ -22,6 +24,7 @@ import { shatter } from '../vfx/particles'
 import { events } from '../core/events'
 import { addTrauma } from '../camera/cameraState'
 import { sfx } from '../audio/sfx'
+import { playerState } from '../player/playerState'
 import { flash, impactFrame, lightning } from '../vfx/screenFx'
 
 /** The cut glows on the still-standing house this long before it falls apart. */
@@ -109,34 +112,70 @@ export function KitBatch({ items, shadow = true, kit: url }: { items: PropPlacem
   )
 }
 
+/** Past this (from the camera) the fog has swallowed everything: props aren't drawn at all. */
+const CULL = 44
+/** Shadow casters within this of the hero are drawn even out of view (the moon's shadow square). */
+const SHADOW_KEEP = 34
+
 function PieceInstances({ piece, list, shadow }: { piece: KitPiece; list: PropPlacement[]; shadow: boolean }) {
-  const mesh = useMemo(() => {
+  const { mesh, mats, pos, spheres } = useMemo(() => {
     const im = new InstancedMesh(piece.geometry, piece.material, list.length)
-    const m = new Matrix4()
     const q = new Quaternion()
     const up = new Vector3(0, 1, 0)
     const s = new Vector3()
-    list.forEach((p, i) => {
+    const mats = list.map((p) => {
       q.setFromAxisAngle(up, p.rotY ?? 0)
       s.setScalar(p.scale)
-      im.setMatrixAt(i, m.compose(new Vector3(...p.pos), q, s))
+      return new Matrix4().compose(new Vector3(...p.pos), q, s)
     })
+    mats.forEach((m, i) => im.setMatrixAt(i, m))
     im.instanceMatrix.needsUpdate = true
     im.computeBoundingSphere()
     im.castShadow = shadow
     im.receiveShadow = true
-    return im
+    // the instances spread over the whole village, so the mesh-wide frustum test never
+    // culls anything; instead only the pieces inside the fog are kept (below)
+    im.frustumCulled = false
+    piece.geometry.computeBoundingSphere()
+    const r0 = piece.geometry.boundingSphere!
+    const spheres = list.map((p) => new Sphere(r0.center.clone().multiplyScalar(p.scale).add(new Vector3(...p.pos)), r0.radius * p.scale + 3))
+    return { mesh: im, mats, pos: list.map((p) => p.pos), spheres }
   }, [piece, list, shadow])
+  const st = useMemo(() => ({ t: 1, fr: new Frustum(), pv: new Matrix4() }), [])
+  useFrame(({ camera }, dt) => {
+    st.t += dt
+    if (st.t < 0.1) return
+    st.t = 0
+    st.fr.setFromProjectionMatrix(st.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    const cx = camera.position.x
+    const cz = camera.position.z
+    let n = 0
+    for (let i = 0; i < mats.length; i++) {
+      const p = pos[i]!
+      // in the fog's reach and in view; anything near the hero stays regardless, since it
+      // may throw a shadow into view from behind the camera
+      const near = shadow && Math.hypot(p[0] - playerState.position.x, p[2] - playerState.position.z) < SHADOW_KEEP
+      if (Math.hypot(p[0] - cx, p[2] - cz) < CULL && (near || st.fr.intersectsSphere(spheres[i]!))) mesh.setMatrixAt(n++, mats[i]!)
+    }
+    mesh.count = n
+    mesh.visible = n > 0
+    if (n > 0) mesh.instanceMatrix.needsUpdate = true
+  })
   return <primitive object={mesh} />
 }
 
-/** A kit piece's mesh, switching to its far LOD beyond LOD_DISTANCE when it has one. */
+/** A whole house (measured to its middle) is lost in the fog past this. */
+const FOGGED = 50
+
+/** A kit piece's mesh, switching to its far LOD beyond LOD_DISTANCE when it has one, and to
+ * nothing once the fog has it. */
 function PieceMesh({ piece, scale, shadow }: { piece: KitPiece; scale: number; shadow: boolean }) {
   if (!piece.far) return <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
   return (
-    <Detailed distances={[0, LOD_DISTANCE]}>
+    <Detailed distances={[0, LOD_DISTANCE, FOGGED]}>
       <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
       <mesh geometry={piece.far} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+      <group />
     </Detailed>
   )
 }
