@@ -114,11 +114,26 @@ export function useKit(url: string = KIT_URL): Map<string, KitPiece> {
       const size = new Vector3(box.max.x - box.min.x, g.boundingBox!.max.y, box.max.z - box.min.z)
       out.set(node.name, { geometry: g, material: shared, size })
     }
-    // far LODs share their piece's pivot and size
+    // far LODs are fitted onto their piece: the kit's __lod1 nodes don't carry the piece's
+    // node scale (they come out ~4x too big), so scale each to its piece's height and stand
+    // it on the same footprint
     for (const [name, piece] of out) {
       if (!name.endsWith('__lod1')) continue
       const base = out.get(name.slice(0, -6))
-      if (base) base.far = piece.geometry
+      if (base) {
+        const g = piece.geometry
+        g.computeBoundingBox()
+        base.geometry.computeBoundingBox()
+        const fb = g.boundingBox!
+        const bb = base.geometry.boundingBox!
+        const k = (bb.max.y - bb.min.y) / Math.max(1e-6, fb.max.y - fb.min.y)
+        g.translate(-(fb.min.x + fb.max.x) / 2, -fb.min.y, -(fb.min.z + fb.max.z) / 2)
+        g.scale(k, k, k)
+        g.translate((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2)
+        g.computeBoundingBox()
+        g.computeBoundingSphere()
+        base.far = g
+      }
       out.delete(name)
     }
     cache.set(gltf.scene, out)
