@@ -269,22 +269,15 @@ export const sfx = {
       tl.start()
       auraNodes = out
     }
-    auraNodes.gain.setTargetAtTime(level * 0.9, c.currentTime, 0.12)
+    auraNodes.gain.setTargetAtTime(level * 0.3, c.currentTime, 0.25)
   },
-  /** A snap of static off the aura. */
+  /** A faint snap of static off the charged hero. */
   crackle() {
     const c = ac()
     if (!c) return
     const t = c.currentTime
-    for (let i = 0; i < 3; i++) noise(c, t + i * 0.025 + Math.random() * 0.02, 0.03 + Math.random() * 0.03, 3000, 6000, 1.2, 0.12, 'highpass', master!, 0.001)
-  },
-  /** One letter of dialogue typing out: a soft wooden tick, pitched a little each time. */
-  blip() {
-    const c = ac()
-    if (!c) return
-    const t = c.currentTime
-    const f = 330 + Math.random() * 60
-    tone(c, t, 0.05, f, f * 0.92, 0.035, 'triangle')
+    const n = 2 + Math.floor(Math.random() * 3)
+    for (let i = 0; i < n; i++) noise(c, t + i * 0.022 + Math.random() * 0.015, 0.018 + Math.random() * 0.025, 2600, 5200, 1.4, 0.05, 'highpass', master!, 0.001)
   },
   /** From the tower when the boss falls: a shriek higher and thinner than any of them. */
   towerScream(x: number, z: number) {

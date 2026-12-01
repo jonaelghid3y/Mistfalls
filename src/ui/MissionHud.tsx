@@ -50,13 +50,12 @@ export function MissionHud() {
         said = true
         t0 = performance.now()
         box.classList.add('dialogue--open')
+        sfx.say('hero_wrong')
       }
       if (!said || !t0) return
       const s = (performance.now() - t0) / 1000
       const n = Math.min(LINE.length, Math.floor(s * TYPE_CPS))
       if (n !== shown) {
-        // a tick every other letter, none on spaces and pauses
-        if (n % 2 === 0 && /[a-z]/i.test(LINE[n - 1] ?? '')) sfx.blip()
         shown = n
         el.textContent = LINE.slice(0, n)
       }
