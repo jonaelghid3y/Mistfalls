@@ -170,7 +170,13 @@ const FOGGED = 50
 /** A kit piece's mesh, switching to its far LOD beyond LOD_DISTANCE when it has one, and to
  * nothing once the fog has it. */
 function PieceMesh({ piece, scale, shadow }: { piece: KitPiece; scale: number; shadow: boolean }) {
-  if (!piece.far) return <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+  if (!piece.far)
+    return (
+      <Detailed distances={[0, FOGGED]}>
+        <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+        <group />
+      </Detailed>
+    )
   return (
     <Detailed distances={[0, LOD_DISTANCE, FOGGED]}>
       <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
