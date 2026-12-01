@@ -56,6 +56,10 @@ export interface AttackClip {
   impact?: number
   /** Skills (E/R) run their own gameplay in Player; the generic arc test is skipped. */
   skill?: boolean
+  /** The crescent of light the cut leaves (see SlashArcs), emitted at `at`. */
+  cutArc?: { at: number; tilt: number; dir: 1 | -1; sweep: number; radius: number; life: number; y?: number; sweepTime?: number }
+  /** Heavy: a dash before the swing; the streak it leaves runs from start to lungeEnd. */
+  dash?: boolean
 }
 
 const base = {
@@ -81,12 +85,18 @@ export const ATTACKS: Record<AttackId, AttackClip> = {
     knockback: 2,
     range: 2.4,
     arc: 170,
-    lunge: 1.0,
+    lunge: 1.4,
     lungeStart: 0.22,
     lungeEnd: 0.45,
     trailStart: 0.26,
     trailEnd: 0.6,
+    impact: 0.15,
+    cutArc: { at: 0.3, tilt: 0.55, dir: 1, sweep: 200, radius: 1.9, life: 0.34, y: 0.15, sweepTime: 0.06 },
     tracks: {
+      // the whole body commits: coil away, then snap through and lean into the cut
+      'root.rotY': [[0, 0], [0.24, -0.5, 'out'], [0.42, 0.55, 'in'], [0.66, 0.6, 'out'], [1, 0, 'inOut']],
+      'root.rotX': [[0, 0], [0.24, -0.06, 'out'], [0.42, 0.2, 'in'], [0.66, 0.16, 'out'], [1, 0, 'inOut']],
+      'root.y': [[0, 0], [0.24, 0.02, 'out'], [0.42, -0.05, 'in'], [0.66, -0.04, 'out'], [1, 0, 'inOut']],
       'upperArm.R.x': [[0, -0.35], [0.24, -1.0, 'out'], [0.42, -1.45, 'in'], [0.62, -1.3, 'out'], [1, -0.35, 'inOut']],
       'upperArm.R.y': [[0, 0], [0.24, -1.0, 'out'], [0.42, 1.0, 'in'], [0.62, 1.3, 'out'], [1, 0, 'inOut']],
       'upperArm.R.z': [[0, -0.25], [0.24, -0.9, 'out'], [0.42, -0.45, 'in'], [1, -0.25, 'inOut']],
@@ -116,12 +126,17 @@ export const ATTACKS: Record<AttackId, AttackClip> = {
     knockback: 2,
     range: 2.4,
     arc: 170,
-    lunge: 1.0,
+    lunge: 1.4,
     lungeStart: 0.2,
     lungeEnd: 0.45,
     trailStart: 0.24,
     trailEnd: 0.6,
+    impact: 0.15,
+    cutArc: { at: 0.29, tilt: -0.6, dir: -1, sweep: 200, radius: 1.9, life: 0.34, y: 0.15, sweepTime: 0.06 },
     tracks: {
+      'root.rotY': [[0, 0], [0.24, 0.5, 'out'], [0.42, -0.55, 'in'], [0.66, -0.6, 'out'], [1, 0, 'inOut']],
+      'root.rotX': [[0, 0], [0.24, -0.06, 'out'], [0.42, 0.2, 'in'], [0.66, 0.16, 'out'], [1, 0, 'inOut']],
+      'root.y': [[0, 0], [0.24, 0.02, 'out'], [0.42, -0.05, 'in'], [0.66, -0.04, 'out'], [1, 0, 'inOut']],
       'upperArm.R.x': [[0, -0.35], [0.24, -1.35, 'out'], [0.42, -1.4, 'in'], [0.62, -1.15, 'out'], [1, -0.35, 'inOut']],
       'upperArm.R.y': [[0, 0], [0.24, 1.2, 'out'], [0.42, -0.9, 'in'], [0.62, -1.15, 'out'], [1, 0, 'inOut']],
       'upperArm.R.z': [[0, -0.25], [0.24, -0.15, 'out'], [0.42, -1.0, 'in'], [0.62, -1.1, 'out'], [1, -0.25, 'inOut']],
@@ -160,6 +175,7 @@ export const ATTACKS: Record<AttackId, AttackClip> = {
     lungeEnd: 0.5,
     trailStart: 0.24,
     trailEnd: 0.62,
+    cutArc: { at: 0.26, tilt: 0.12, dir: 1, sweep: 360, radius: 2.4, life: 0.42, y: 0.1, sweepTime: 0.2 },
     tracks: {
       'root.rotY': [[0, 0], [0.2, -0.5, 'out'], [0.56, Math.PI * 2, 'inOut'], [1, Math.PI * 2]],
       'root.y': [[0, 0], [0.14, -0.06, 'out'], [0.36, 0.3, 'out'], [0.58, 0, 'in'], [0.7, -0.07, 'out'], [1, 0, 'inOut']],
@@ -177,14 +193,14 @@ export const ATTACKS: Record<AttackId, AttackClip> = {
       'shin.R.x': [[0, 0.2], [0.14, 0.8, 'out'], [0.36, 1.5, 'out'], [0.6, 0.4, 'in'], [0.72, 0.8, 'out'], [1, 0.2, 'inOut']],
     },
   },
-  // Charged spin: hold right mouse ≥ 0.4 s, release. Hits all around.
+  // Charged spin: hold right mouse, release: a short dash, then a spin that hits all round.
   heavy: {
     ...base,
     id: 'heavy',
-    duration: 0.62,
-    hitStart: 0.06,
-    hitEnd: 0.46,
-    canCancel: 0.7,
+    duration: 0.8,
+    hitStart: 0.2,
+    hitEnd: 0.6,
+    canCancel: 0.78,
     damage: 3,
     knockback: 16,
     lift: 0.55,
@@ -195,26 +211,30 @@ export const ATTACKS: Record<AttackId, AttackClip> = {
     impact: 1,
     trauma: 0.55,
     heavy: true,
-    lunge: 0.9,
+    lunge: 3.6,
     lungeStart: 0,
-    lungeEnd: 0.4,
-    trailStart: 0.02,
-    trailEnd: 0.55,
+    lungeEnd: 0.27,
+    trailStart: 0.2,
+    trailEnd: 0.68,
+    dash: true,
+    cutArc: { at: 0.25, tilt: 0.08, dir: 1, sweep: 360, radius: 3.2, life: 0.5, y: 0.05, sweepTime: 0.24 },
     tracks: {
-      'root.rotY': [[0, 0], [0.46, Math.PI * 2, 'out'], [1, Math.PI * 2]],
-      'upperArm.R.x': [[0, -0.6], [0.08, -1.5, 'in'], [0.46, -1.5], [1, -0.35, 'inOut']],
-      'upperArm.R.y': [[0, -1.2], [0.08, -0.6, 'in'], [0.46, -0.4], [1, 0, 'inOut']],
-      'upperArm.R.z': [[0, -0.6], [0.08, -1.25, 'in'], [0.46, -1.2], [1, -0.25, 'inOut']],
-      'foreArm.R.x': [[0, -0.8], [0.08, -0.1, 'in'], [0.46, -0.15], [1, -0.9, 'inOut']],
-      'chest.y': [[0, -0.8], [0.12, 0.3, 'in'], [0.46, 0.4], [1, 0, 'inOut']],
-      'chest.x': [[0, 0.25], [0.12, 0.1], [1, 0, 'inOut']],
-      'hips.y': [[0, -0.4], [0.12, 0.2, 'in'], [1, 0, 'inOut']],
-      'upperArm.L.z': [[0, 0.3], [0.12, 1.1, 'in'], [0.46, 1.1], [1, 0.15, 'inOut']],
-      'thigh.L.x': [[0, -0.35], [0.46, -0.35], [1, -0.1, 'inOut']],
-      'thigh.R.x': [[0, 0.35], [0.46, 0.35], [1, -0.1, 'inOut']],
-      'shin.L.x': [[0, 0.5], [1, 0.2, 'inOut']],
-      'shin.R.x': [[0, 0.5], [1, 0.2, 'inOut']],
-      'root.y': [[0, -0.06], [0.2, 0.05, 'out'], [0.46, 0, 'in'], [1, 0, 'inOut']],
+      // the dash: low, leaning hard into it, blade still held back from the charge
+      'root.rotX': [[0, 0.1], [0.08, 0.42, 'out'], [0.22, 0.38], [0.32, 0, 'inOut'], [1, 0]],
+      'root.rotY': [[0, 0], [0.26, 0], [0.6, Math.PI * 2, 'out'], [1.0, Math.PI * 2]],
+      'upperArm.R.x': [[0, -0.6], [0.26, -0.6], [0.319, -1.5, 'in'], [0.6, -1.5], [1.0, -0.35, 'inOut']],
+      'upperArm.R.y': [[0, -1.2], [0.26, -1.2], [0.319, -0.6, 'in'], [0.6, -0.4], [1.0, 0, 'inOut']],
+      'upperArm.R.z': [[0, -0.6], [0.26, -0.6], [0.319, -1.25, 'in'], [0.6, -1.2], [1.0, -0.25, 'inOut']],
+      'foreArm.R.x': [[0, -0.8], [0.26, -0.8], [0.319, -0.1, 'in'], [0.6, -0.15], [1.0, -0.9, 'inOut']],
+      'chest.y': [[0, -0.8], [0.26, -0.8], [0.349, 0.3, 'in'], [0.6, 0.4], [1.0, 0, 'inOut']],
+      'chest.x': [[0, 0.25], [0.26, 0.25], [0.349, 0.1], [1.0, 0, 'inOut']],
+      'hips.y': [[0, -0.4], [0.26, -0.4], [0.349, 0.2, 'in'], [1.0, 0, 'inOut']],
+      'upperArm.L.z': [[0, 0.3], [0.26, 0.3], [0.349, 1.1, 'in'], [0.6, 1.1], [1.0, 0.15, 'inOut']],
+      'thigh.L.x': [[0, -0.35], [0.26, -0.35], [0.6, -0.35], [1.0, -0.1, 'inOut']],
+      'thigh.R.x': [[0, 0.35], [0.26, 0.35], [0.6, 0.35], [1.0, -0.1, 'inOut']],
+      'shin.L.x': [[0, 0.5], [0.26, 0.5], [1.0, 0.2, 'inOut']],
+      'shin.R.x': [[0, 0.5], [0.26, 0.5], [1.0, 0.2, 'inOut']],
+      'root.y': [[0, -0.06], [0.26, -0.06], [0.408, 0.05, 'out'], [0.6, 0, 'in'], [1.0, 0, 'inOut']],
     },
   },
   // Standing kick (F): chamber the knee high, then a straight push kick that launches.
@@ -319,6 +339,7 @@ export const ATTACKS: Record<AttackId, AttackClip> = {
     lungeEnd: 0.45,
     trailStart: 0.12,
     trailEnd: 0.55,
+    cutArc: { at: 0.19, tilt: 0.05, dir: 1, sweep: 220, radius: 2.0, life: 0.32, y: 0.1, sweepTime: 0.08 },
     tracks: {
       'upperArm.R.x': [[0, 0.5], [0.15, -0.6, 'out'], [0.3, -1.45, 'in'], [0.55, -1.3, 'out'], [1, -0.35, 'inOut']],
       'upperArm.R.y': [[0, -0.4], [0.15, -1.1, 'out'], [0.3, 1.1, 'in'], [0.55, 1.3, 'out'], [1, 0, 'inOut']],
@@ -387,7 +408,7 @@ export const ATTACKS: Record<AttackId, AttackClip> = {
     hitStart: 0.46,
     hitEnd: 0.5,
     canCancel: 0.82,
-    damage: 8,
+    damage: 12,
     knockback: 12,
     lift: 0.6,
     range: 3,

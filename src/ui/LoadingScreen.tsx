@@ -8,7 +8,9 @@ export function LoadingScreen() {
   const phase = useGame((s) => s.phase)
   const load = useGame((s) => s.load)
   const errors = useGame((s) => s.loadErrors)
-  const visible = phase === 'loading'
+  const ready = useGame((s) => s.worldReady)
+  // stays up while the world builds and its shaders compile, so nothing pops in or stutters
+  const visible = phase === 'loading' || (phase === 'title' && !ready)
 
   return (
     <div className={`loading ${visible ? '' : 'loading--done'}`} aria-hidden={!visible}>
@@ -17,9 +19,11 @@ export function LoadingScreen() {
         <div className="loading__fill" style={{ transform: `scaleX(${load.ratio})` }} />
       </div>
       <p className="loading__meta">
-        {load.totalBytes > 0
-          ? `${formatMB(load.loadedBytes)} / ${formatMB(load.totalBytes)} MB`
-          : 'Preparing…'}
+        {phase !== 'loading'
+          ? 'Lighting the lanterns…'
+          : load.totalBytes > 0
+            ? `${formatMB(load.loadedBytes)} / ${formatMB(load.totalBytes)} MB`
+            : 'Preparing…'}
       </p>
       {errors.length > 0 && (
         <p className="loading__error">Some files failed to load. Check the console.</p>

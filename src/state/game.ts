@@ -9,6 +9,8 @@ export interface GameState {
   loadErrors: string[]
   /** Debug tools (perf panel, leva, test geometry). On with `?debug` or in dev. */
   debug: boolean
+  /** The world is built, its shaders compiled and a first frame drawn (see WarmUp). */
+  worldReady: boolean
   setPhase: (phase: GamePhase) => void
   setLoad: (load: LoadProgress) => void
   setLoadErrors: (errors: string[]) => void
@@ -26,6 +28,7 @@ export const useGame = create<GameState>((set) => ({
   load: { loadedBytes: 0, totalBytes: 0, loadedFiles: 0, totalFiles: 0, ratio: 0 },
   loadErrors: [],
   debug: initialDebug(),
+  worldReady: false,
   setPhase: (phase) => set({ phase }),
   setLoad: (load) => set({ load }),
   setLoadErrors: (loadErrors) => set({ loadErrors }),

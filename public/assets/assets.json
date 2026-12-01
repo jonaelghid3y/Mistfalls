@@ -1,8 +1,98 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-30T09:17:58.293Z",
-  "totalBytes": 17119940,
+  "generatedAt": "2026-11-30T21:13:55.551Z",
+  "totalBytes": 26087529,
   "assets": [
+    {
+      "url": "/assets/anims/kaykit_humanoid.glb",
+      "bytes": 2260044,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/anims/knight_combo.glb",
+      "bytes": 190012,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/anims/zombie_moves.glb",
+      "bytes": 128660,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/audio/sword/hit.mp3",
+      "bytes": 5268,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/hit_heavy.mp3",
+      "bytes": 8194,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/hit_metal.mp3",
+      "bytes": 8612,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/swing_big.mp3",
+      "bytes": 10075,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/swing_heavy.mp3",
+      "bytes": 5477,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/swing_light.mp3",
+      "bytes": 2551,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/sword/swing_slash.mp3",
+      "bytes": 4014,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/bite.mp3",
+      "bytes": 5059,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/groan1.mp3",
+      "bytes": 21777,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/groan2.mp3",
+      "bytes": 18225,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/groan3.mp3",
+      "bytes": 19061,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/king.mp3",
+      "bytes": 42884,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/roar.mp3",
+      "bytes": 34943,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/scream.mp3",
+      "bytes": 43720,
+      "kind": "audio"
+    },
+    {
+      "url": "/assets/audio/zombie/screech.mp3",
+      "bytes": 29301,
+      "kind": "audio"
+    },
     {
       "url": "/assets/hdri/night.exr",
       "bytes": 154431,
@@ -19,23 +109,13 @@
       "kind": "model"
     },
     {
-      "url": "/assets/models/levels/village_kit.glb",
-      "bytes": 8785968,
-      "kind": "model"
-    },
-    {
-      "url": "/assets/models/props/weapon_katana.glb",
-      "bytes": 253264,
-      "kind": "model"
-    },
-    {
-      "url": "/assets/anims/kaykit_humanoid.glb",
-      "bytes": 2260044,
-      "kind": "model"
-    },
-    {
       "url": "/assets/models/enemies/zombie_boy.glb",
       "bytes": 1366132,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/enemies/zombie_brute.glb",
+      "bytes": 1595812,
       "kind": "model"
     },
     {
@@ -44,9 +124,124 @@
       "kind": "model"
     },
     {
-      "url": "/assets/models/enemies/zombie_brute.glb",
-      "bytes": 1595812,
+      "url": "/assets/models/levels/clock_tower.glb",
+      "bytes": 1511664,
       "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/glowshroom.glb",
+      "bytes": 983256,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/graveyard.glb",
+      "bytes": 1123368,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/lantern_tree.glb",
+      "bytes": 1155796,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/magic.glb",
+      "bytes": 1168420,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/trees.glb",
+      "bytes": 1366732,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/village_kit.glb",
+      "bytes": 4894848,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/levels/willow.glb",
+      "bytes": 1321728,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/models/props/weapon_katana.glb",
+      "bytes": 253264,
+      "kind": "model"
+    },
+    {
+      "url": "/assets/textures/ground/cobblestone_floor_08_diff.webp",
+      "bytes": 271168,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/cobblestone_floor_08_nor_gl.webp",
+      "bytes": 436314,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/cobblestone_floor_08_rough.webp",
+      "bytes": 198380,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/forest_ground_04_diff.webp",
+      "bytes": 377424,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/forest_ground_04_nor_gl.webp",
+      "bytes": 566024,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/forest_ground_04_rough.webp",
+      "bytes": 163366,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/mossy_cobblestone_diff.webp",
+      "bytes": 360276,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/mossy_cobblestone_nor_gl.webp",
+      "bytes": 386788,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/ground/mossy_cobblestone_rough.webp",
+      "bytes": 89666,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_birch.png",
+      "bytes": 84545,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_dead.png",
+      "bytes": 96177,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_fir.png",
+      "bytes": 125232,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_oak.png",
+      "bytes": 105939,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/textures/impostor_willow.png",
+      "bytes": 368024,
+      "kind": "texture"
+    },
+    {
+      "url": "/assets/audio/voice/hero_wrong.mp3",
+      "bytes": 20589,
+      "kind": "audio"
     }
   ]
 }

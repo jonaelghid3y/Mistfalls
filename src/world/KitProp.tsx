@@ -3,23 +3,28 @@ import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import {
   DoubleSide,
+  Frustum,
   Group,
+  InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
   Plane,
   Quaternion,
+  Sphere,
   Vector3,
   Vector4,
   type Material,
   type WebGLProgramParametersWithUniforms,
 } from 'three'
-import { useKit, type KitPiece } from './kit'
+import { Detailed } from '@react-three/drei'
+import { LOD_DISTANCE, useKit, type KitPiece } from './kit'
 import { registerSplittable } from '../combat/splittables'
 import { gameLoop } from '../core/loop'
 import { shatter } from '../vfx/particles'
 import { events } from '../core/events'
 import { addTrauma } from '../camera/cameraState'
 import { sfx } from '../audio/sfx'
+import { playerState } from '../player/playerState'
 import { flash, impactFrame, lightning } from '../vfx/screenFx'
 
 /** The cut glows on the still-standing house this long before it falls apart. */
@@ -39,11 +44,13 @@ export interface PropPlacement {
   solidH?: number
   /** The R slash wave can cut it in half (houses). */
   splittable?: boolean
+  /** Which kit glb the piece comes from (default: the village kit). */
+  kit?: string
 }
 
 /** A static piece of the village kit with a simple box collider. */
 export function KitProp(props: PropPlacement & { shadow?: boolean }) {
-  const kit = useKit()
+  const kit = useKit(props.kit)
   const piece = kit.get(props.name)
   if (!piece) return null
   return props.splittable ? <SplittableProp piece={piece} {...props} /> : <StaticProp piece={piece} {...props} />
@@ -56,8 +63,120 @@ function StaticProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, shad
   return (
     <RigidBody type="fixed" colliders={false} position={pos} rotation={[0, rotY, 0]}>
       {solid > 0 && <CuboidCollider args={[sx * solid, sy * solidH, sz * solid]} position={[0, sy * solidH, 0]} />}
-      <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+      <PieceMesh piece={piece} scale={scale} shadow={shadow} />
     </RigidBody>
+  )
+}
+
+/**
+ * Many static kit pieces drawn as one InstancedMesh per piece (one draw call each instead of
+ * one per placement), with their box colliders on a single fixed body.
+ */
+export function KitBatch({ items, shadow = true, kit: url }: { items: PropPlacement[]; shadow?: boolean; kit?: string }) {
+  const kit = useKit(url)
+  const groups = useMemo(() => {
+    const m = new Map<string, PropPlacement[]>()
+    for (const p of items) {
+      if (!kit.has(p.name)) continue
+      const list = m.get(p.name) ?? []
+      list.push(p)
+      m.set(p.name, list)
+    }
+    return m
+  }, [items, kit])
+  return (
+    <>
+      {[...groups].map(([name, list]) => (
+        <PieceInstances key={name} piece={kit.get(name)!} list={list} shadow={shadow} />
+      ))}
+      <RigidBody type="fixed" colliders={false}>
+        {items.map((p, i) => {
+          const piece = kit.get(p.name)
+          const solid = p.solid ?? 0.9
+          if (!piece || solid <= 0) return null
+          const sx = (piece.size.x * p.scale) / 2
+          const sy = (piece.size.y * p.scale) / 2
+          const sz = (piece.size.z * p.scale) / 2
+          const sh = p.solidH ?? 1
+          return (
+            <CuboidCollider
+              key={i}
+              args={[sx * solid, sy * sh, sz * solid]}
+              position={[p.pos[0], p.pos[1] + sy * sh, p.pos[2]]}
+              rotation={[0, p.rotY ?? 0, 0]}
+            />
+          )
+        })}
+      </RigidBody>
+    </>
+  )
+}
+
+/** Past this (from the camera) the fog has swallowed everything: props aren't drawn at all. */
+const CULL = 44
+/** Shadow casters within this of the hero are drawn even out of view (the moon's shadow square). */
+const SHADOW_KEEP = 34
+
+function PieceInstances({ piece, list, shadow }: { piece: KitPiece; list: PropPlacement[]; shadow: boolean }) {
+  const { mesh, mats, pos, spheres } = useMemo(() => {
+    const im = new InstancedMesh(piece.geometry, piece.material, list.length)
+    const q = new Quaternion()
+    const up = new Vector3(0, 1, 0)
+    const s = new Vector3()
+    const mats = list.map((p) => {
+      q.setFromAxisAngle(up, p.rotY ?? 0)
+      s.setScalar(p.scale)
+      return new Matrix4().compose(new Vector3(...p.pos), q, s)
+    })
+    mats.forEach((m, i) => im.setMatrixAt(i, m))
+    im.instanceMatrix.needsUpdate = true
+    im.computeBoundingSphere()
+    im.castShadow = shadow
+    im.receiveShadow = true
+    // the instances spread over the whole village, so the mesh-wide frustum test never
+    // culls anything; instead only the pieces inside the fog are kept (below)
+    im.frustumCulled = false
+    piece.geometry.computeBoundingSphere()
+    const r0 = piece.geometry.boundingSphere!
+    const spheres = list.map((p) => new Sphere(r0.center.clone().multiplyScalar(p.scale).add(new Vector3(...p.pos)), r0.radius * p.scale + 3))
+    return { mesh: im, mats, pos: list.map((p) => p.pos), spheres }
+  }, [piece, list, shadow])
+  const st = useMemo(() => ({ t: 1, fr: new Frustum(), pv: new Matrix4() }), [])
+  useFrame(({ camera }, dt) => {
+    st.t += dt
+    if (st.t < 0.1) return
+    st.t = 0
+    st.fr.setFromProjectionMatrix(st.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    const cx = camera.position.x
+    const cz = camera.position.z
+    let n = 0
+    for (let i = 0; i < mats.length; i++) {
+      const p = pos[i]!
+      // in the fog's reach and in view; anything near the hero stays regardless, since it
+      // may throw a shadow into view from behind the camera
+      const near = shadow && Math.hypot(p[0] - playerState.position.x, p[2] - playerState.position.z) < SHADOW_KEEP
+      if (Math.hypot(p[0] - cx, p[2] - cz) < CULL && (near || st.fr.intersectsSphere(spheres[i]!))) mesh.setMatrixAt(n++, mats[i]!)
+    }
+    mesh.count = n
+    mesh.visible = n > 0
+    if (n > 0) mesh.instanceMatrix.needsUpdate = true
+  })
+  return <primitive object={mesh} />
+}
+
+/** A whole house (measured to its middle) is lost in the fog past this. */
+const FOGGED = 50
+
+/** A kit piece's mesh, switching to its far LOD beyond LOD_DISTANCE when it has one, and to
+ * nothing once the fog has it. */
+function PieceMesh({ piece, scale, shadow }: { piece: KitPiece; scale: number; shadow: boolean }) {
+  if (!piece.far) return <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+  return (
+    <Detailed distances={[0, LOD_DISTANCE, FOGGED]}>
+      <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+      <mesh geometry={piece.far} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+      <group />
+    </Detailed>
   )
 }
 
@@ -80,6 +199,8 @@ interface Cut {
 }
 
 let splitId = 0
+/** Kit materials whose cut shader has been compiled (once, at load, not mid-fight). */
+const warmed = new WeakSet<Material>()
 
 /**
  * A house that can be cut in half. Intact it is a normal static prop; once split, two copies
@@ -91,6 +212,15 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
   const id = useMemo(() => `house${splitId++}`, [])
   const cutRef = useRef<Cut | null>(null)
   const halves = [useRef<Group>(null), useRef<Group>(null)]
+  // compile the cut shader up front: compiling it on the first cut froze the game
+  const [warm, setWarm] = useState(() => !warmed.has(piece.material))
+  const warmMat = useMemo(() => (warm ? cutMaterial(piece.material, new Vector4(0, 1, 0, 1e4)) : null), [warm, piece.material])
+  const warmFrames = useRef(0)
+  useFrame(() => {
+    if (!warm) return
+    warmed.add(piece.material)
+    if (++warmFrames.current > 2) setWarm(false)
+  })
 
   useEffect(() => {
     const r = Math.max(piece.size.x, piece.size.z) * scale * 0.5
@@ -230,7 +360,8 @@ function SplittableProp({ piece, pos, rotY = 0, scale, solid = 0.9, solidH = 1, 
     return (
       <RigidBody type="fixed" colliders={false} position={pos} rotation={[0, rotY, 0]}>
         {solid > 0 && <CuboidCollider args={[sx * solid, sy * solidH, sz * solid]} position={[0, sy * solidH, 0]} />}
-        <mesh geometry={piece.geometry} material={piece.material} scale={scale} castShadow={shadow} receiveShadow />
+        <PieceMesh piece={piece} scale={scale} shadow={shadow} />
+        {warmMat && <mesh geometry={piece.geometry} material={warmMat} scale={0.001} position={[0, -60, 0]} frustumCulled={false} receiveShadow />}
       </RigidBody>
     )
   }

@@ -1,27 +1,26 @@
 /**
- * Act 1 slice: a small abandoned village at dusk. Jonael's Tripo kit pieces placed along a
+ * Act 1: a small abandoned village at dusk in a forest by a river (layout in level.ts). Jonael's Tripo kit pieces placed along a
  * cobbled main street that opens onto a plaza with a well, mist everywhere.
  *
  * Coordinates are metres. The player spawns at the south end (+Z) looking north (-Z).
  */
 import { Suspense } from 'react'
-import { CuboidCollider, RigidBody } from '@react-three/rapier'
-import { Ground, type StreetShape } from './Ground'
-import { KitProp, type PropPlacement } from './KitProp'
+import { Ground, GroundCollider } from './Ground'
+import { KitBatch, KitProp, type PropPlacement } from './KitProp'
 import { Breakable } from './Breakable'
-import { TrainingDummy } from './TrainingDummy'
 import { Zombies } from '../enemies/Zombies'
-import { Lamp } from './Lamp'
+import { Lamp, LampLights, lampFlame } from './Lamp'
 import { Atmosphere } from './Atmosphere'
+import { FogWatchers } from './FogWatchers'
+import { Water } from './Water'
+import { ForestTrees, ForestWalls } from './Forest'
+import { Structures } from './Structures'
+import { Landmarks } from './Landmarks'
+import { Fireflies } from './Fireflies'
+import { STREETS, TRAILS, VILLAGE_RECT, rng, terrainHeight, walkDist } from './level'
 
 const H = 20 // houses: metres per kit unit (cottage ≈ 6 m wide, 11 m to the chimney, chibi scale)
 const P = 13 // props
-
-const STREETS: StreetShape[] = [
-  { path: [[0, 26], [0, 8], [0.5, -2], [0, -12], [0.5, -26]], width: 4.2 },
-  { path: [[2, -5], [10, -6.5], [22, -8]], width: 3.2 },
-  { circle: [0, -4, 6.5] },
-]
 
 const R = Math.PI / 2
 const STATIC: PropPlacement[] = [
@@ -38,7 +37,7 @@ const STATIC: PropPlacement[] = [
   { name: 'house_shop', pos: [8.6, 0, -13.5], rotY: -R * 0.5, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
   { name: 'house_cottage', pos: [-3.6, 0, -20.5], rotY: 0.12, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
   { name: 'house_shop', pos: [4.2, 0, -21.5], rotY: -0.2, scale: H, solid: 0.8, solidH: 0.6, splittable: true },
-  { name: 'windmill', pos: [-16, 0, -4], rotY: 0.6, scale: 24, solid: 0.55, solidH: 0.8 },
+  { name: 'windmill', pos: [-16, terrainHeight(-16, -4) - 0.2, -4], rotY: 0.6, scale: 24, solid: 0.55, solidH: 0.8 },
   // plaza
   { name: 'well', pos: [0, 0, -4], scale: P, solid: 0.85 },
   { name: 'market_stall', pos: [5.2, 0, -1.2], rotY: -R * 1.2, scale: 14, solid: 0.8, solidH: 0.5 },
@@ -47,7 +46,7 @@ const STATIC: PropPlacement[] = [
   // fences and low walls along the edges
   { name: 'fence', pos: [-4.2, 0, 21], rotY: 0.1, scale: P, solid: 0.9 },
   { name: 'fence', pos: [4.4, 0, 21.5], rotY: -0.15, scale: P, solid: 0.9 },
-  { name: 'fence', pos: [-9.5, 0, -4.5], rotY: R, scale: P, solid: 0.9 },
+  { name: 'fence', pos: [-9.6, 0, 0.1], rotY: R - 0.1, scale: P, solid: 0.9 },
   { name: 'fence', pos: [-9.6, 0, -2.3], rotY: R + 0.1, scale: P, solid: 0.9 },
   { name: 'wall_long', pos: [5.5, 0, -10], rotY: 0.25, scale: 16, solid: 0.95 },
   { name: 'wall_corner', pos: [-5.5, 0, -15.8], rotY: 1.1, scale: 16, solid: 0.95 },
@@ -66,7 +65,8 @@ const keepHouse = (p: PropPlacement) =>
     Math.hypot(a.pos[0] - KEEP[0]!, a.pos[2] - KEEP[1]!) < Math.hypot(b.pos[0] - KEEP[0]!, b.pos[2] - KEEP[1]!) ? a : b,
   ) === p
 
-const GRASS = ['grass_A', 'grass_B', 'grass_C', 'grass_D', 'grass_E', 'grass_F', 'grass_G']
+// the lighter tufts only (A–E run 1.6k–6.6k triangles each)
+const GRASS = ['grass_F', 'grass_G', 'grass_H', 'grass_I', 'grass_J', 'grass_K']
 
 /** Deterministic scatter so the layout never shifts between reloads. */
 function scatter(seed: number, n: number) {
@@ -80,11 +80,28 @@ function scatter(seed: number, n: number) {
     if (Math.abs(x) < 3.2) continue
     if (Math.hypot(x, z + 4) < 7.2) continue
     if (x > 0 && z < -3 && z > -10) continue
-    out.push({ name: GRASS[(r() * GRASS.length) | 0]!, pos: [x, 0, z], rotY: r() * 6.28, scale: 22 + r() * 18, solid: 0 })
+    out.push({ name: GRASS[(r() * GRASS.length) | 0]!, pos: [x, terrainHeight(x, z) - 0.05, z], rotY: r() * 6.28, scale: 22 + r() * 18, solid: 0 })
   }
   return out
 }
-const FOLIAGE = scatter(7, 90)
+/** Tufts along the edges of the forest paths and clearings, outside the village. */
+function edgeGrass(seed: number, n: number) {
+  const r = rng(seed)
+  const out: PropPlacement[] = []
+  let tries = 0
+  while (out.length < n && tries++ < n * 60) {
+    const x = -58 + r() * 100
+    const z = -62 + r() * 124
+    if (x > VILLAGE_RECT.x0 && x < VILLAGE_RECT.x1 && z > VILLAGE_RECT.z0 && z < VILLAGE_RECT.z1) continue
+    const wd = walkDist(x, z)
+    if (wd < -0.2 || wd > 1.6) continue
+    out.push({ name: GRASS[(r() * GRASS.length) | 0]!, pos: [x, terrainHeight(x, z) - 0.05, z], rotY: r() * 6.28, scale: 22 + r() * 22, solid: 0 })
+  }
+  return out
+}
+const FOLIAGE = [...scatter(7, 90), ...edgeGrass(17, 200)]
+const HOUSES = STATIC.filter((p) => p.splittable)
+const PROPS = STATIC.filter((p) => !p.splittable)
 
 const LAMPS: Array<[number, number, number, number]> = [
   [-2.9, 0, 18.5, 0],
@@ -93,24 +110,42 @@ const LAMPS: Array<[number, number, number, number]> = [
   [4.6, 0, -8.6, Math.PI],
   [-2.7, 0, -14.5, 0],
   [11, 0, -9.2, Math.PI],
+  // the way in from the jetty, and the south gate
+  [-10.2, 0, 50.6, Math.PI * 0.5],
+  [2.7, 0, 24.6, Math.PI],
 ]
+
+const FLAMES = LAMPS.map(([x, y, z, r]) => lampFlame([x, y + terrainHeight(x, z), z], r))
 
 export function Village() {
   return (
     <>
       <Atmosphere />
+      <FogWatchers />
+      <GroundCollider />
       <Suspense fallback={null}>
-        <Ground streets={STREETS} />
+        <Ground streets={STREETS} trails={TRAILS} />
       </Suspense>
-      {(LITE ? STATIC.filter((p) => !p.name.startsWith('house') || keepHouse(p)) : STATIC).map((p, i) => (
+      <Water />
+      <ForestWalls />
+      <Suspense fallback={null}>
+        <ForestTrees />
+      </Suspense>
+      <Fireflies />
+      <Structures />
+      <Suspense fallback={null}>
+        <Landmarks />
+      </Suspense>
+      {/* houses one by one (each can be cut in half), everything else instanced */}
+      {HOUSES.filter((p) => !LITE || keepHouse(p)).map((p, i) => (
         <KitProp key={i} {...p} />
       ))}
-      {(LITE ? [] : FOLIAGE).map((p, i) => (
-        <KitProp key={`g${i}`} {...p} shadow={false} />
-      ))}
+      <KitBatch items={PROPS} />
+      {!LITE && <KitBatch items={FOLIAGE} shadow={false} />}
       {LAMPS.map(([x, y, z, r], i) => (
-        <Lamp key={i} pos={[x, y, z]} rotY={r} flickerSeed={i} />
+        <Lamp key={i} pos={[x, y + terrainHeight(x, z), z]} rotY={r} flickerSeed={i} />
       ))}
+      <LampLights flames={FLAMES} />
 
       {/* things to smash */}
       <Breakable name="crate" pos={[-2.2, 0, 12]} rotY={0.3} scale={P} />
@@ -127,21 +162,8 @@ export function Village() {
       <Breakable name="crate" pos={[8.5, 0, -7]} rotY={0.1} scale={P} />
       <Breakable name="crate" pos={[9.3, 0, -6.4]} rotY={0.6} scale={P} />
       <Breakable name="barrel" pos={[1, 0, -16]} scale={P} />
-      {/* straw training dummies: stand-in enemies for Q / E until the zombies arrive */}
-      <TrainingDummy pos={[-0.9, 0, 14]} rotY={0.3} />
-      <TrainingDummy pos={[1.5, 0, 12.4]} rotY={-0.4} />
-      <TrainingDummy pos={[-0.4, 0, 10.4]} />
-      <TrainingDummy pos={[1.3, 0, 8.6]} rotY={0.8} />
-
       <Zombies />
 
-      {/* invisible boundary: the mist hides the edge */}
-      <RigidBody type="fixed" colliders={false}>
-        <CuboidCollider args={[0.5, 4, 30]} position={[-12, 4, 0]} />
-        <CuboidCollider args={[0.5, 4, 30]} position={[15, 4, 0]} />
-        <CuboidCollider args={[16, 4, 0.5]} position={[0, 4, 24]} />
-        <CuboidCollider args={[16, 4, 0.5]} position={[0, 4, -26]} />
-      </RigidBody>
     </>
   )
 }

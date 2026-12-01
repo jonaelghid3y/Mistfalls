@@ -59,7 +59,7 @@ const PALETTE: Record<string, string[]> = {
   metal: ['#ffd27a', '#fff2c0', '#ff9a3c'],
   glass: ['#cfe8ff', '#9cc8ee', '#ffffff'],
   crystal: ['#b9a0ff', '#e0d4ff'],
-  flesh: ['#2a0608', '#3d0a0c', '#1c0405', '#4a0d10'], // dark zombie blood
+  flesh: ['#24400c', '#335a12', '#182c08', '#3f6a16'], // sickly green zombie blood
 }
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
@@ -128,6 +128,33 @@ export function bleed(point: Vector3, dirX: number, dirZ: number, heavy: boolean
     p.size = blob ? rnd(0.05, 0.08) : rnd(0.012, 0.035)
     p.maxLife = p.life = rnd(5, 8)
     p.gravity = 15
+    p.floor = floor
+  }
+}
+
+const DIRT = ['#3b2a1c', '#4f3824', '#2a1d12', '#5d4a3a', '#6f6a66']
+
+/**
+ * Earth bursting up where something digs out of the ground: clods and cobble chips thrown
+ * up and out in a ring round `center`.
+ */
+export function eruptDirt(center: Vector3, radius: number, floor: number) {
+  const n = 46
+  for (let i = 0; i < n; i++) {
+    const p = take()
+    p.alive = true
+    const a = rnd(0, Math.PI * 2)
+    const r = rnd(0, radius * 0.6)
+    p.pos.set(center.x + Math.sin(a) * r, floor + 0.05, center.z + Math.cos(a) * r)
+    const out = rnd(0.8, 3.2)
+    p.vel.set(Math.sin(a) * out, rnd(3, 7.5), Math.cos(a) * out)
+    p.rot.set(rnd(0, 6), rnd(0, 6), rnd(0, 6))
+    p.spin.set(rnd(-12, 12), rnd(-12, 12), rnd(-12, 12))
+    p.color.set(DIRT[(Math.random() * DIRT.length) | 0]!)
+    p.kind = 0
+    p.size = i < 10 ? rnd(0.07, 0.14) : rnd(0.025, 0.06)
+    p.maxLife = p.life = rnd(1.6, 3)
+    p.gravity = 16
     p.floor = floor
   }
 }

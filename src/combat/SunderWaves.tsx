@@ -131,12 +131,12 @@ export function SunderWaves() {
         w.hit.add(h.id)
         const kx = (tp.x - w.origin.x) / Math.max(d, 0.01)
         const kz = (tp.z - w.origin.z) / Math.max(d, 0.01)
-        h.onHit({ attacker: 'player', dirX: kx, dirZ: kz, damage: 8, knockback: 10, lift: 0.5, heavy: true, hitStopMs: 90, cut: true })
+        h.onHit({ attacker: 'player', dirX: kx, dirZ: kz, damage: 18, knockback: 14, lift: 0.5, heavy: true, hitStopMs: 90, cut: true })
         gameLoop.localFreeze(h.id, 90)
         events.emit('hit', {
           attacker: 'player',
           target: h.id,
-          damage: 8,
+          damage: 18,
           knockback: 10,
           heavy: true,
           material: h.material,

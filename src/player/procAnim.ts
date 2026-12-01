@@ -36,6 +36,8 @@ export interface AnimInput {
   frozen: boolean
   /** Turning speed, rad/s (+ = turning left), for banking into turns. */
   turn?: number
+  /** Seconds since the hero fell, or -1 / undefined while alive. */
+  dead?: number
 }
 
 export interface RootOut {

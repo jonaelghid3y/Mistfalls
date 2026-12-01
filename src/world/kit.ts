@@ -9,19 +9,40 @@ import { useModel } from '../core/gltf'
 import { pub } from '../core/paths'
 
 export const KIT_URL = pub('/assets/models/levels/village_kit.glb')
+/** The Tripo level kits (scripts/import-tripo.mts), same layout as the village kit. */
+export const KITS = {
+  village: KIT_URL,
+  tower: pub('/assets/models/levels/clock_tower.glb'),
+  lanternTree: pub('/assets/models/levels/lantern_tree.glb'),
+  trees: pub('/assets/models/levels/trees.glb'),
+  graveyard: pub('/assets/models/levels/graveyard.glb'),
+  magic: pub('/assets/models/levels/magic.glb'),
+  willow: pub('/assets/models/levels/willow.glb'),
+  glowshroom: pub('/assets/models/levels/glowshroom.glb'),
+}
 
 export interface KitPiece {
   geometry: BufferGeometry
   material: Material
   /** Size in kit units. */
   size: Vector3
+  /** Far LOD (`<name>__lod1` in the kit), if the piece is big enough to have one. */
+  far?: BufferGeometry
 }
+
+/** Beyond this distance (metres) pieces with a far LOD switch to it. */
+export const LOD_DISTANCE = 20
 
 const cache = new WeakMap<Object3D, Map<string, KitPiece>>()
 
 /** Windows in the atlas are painted warm yellow; let them glow at dusk. */
-function addWindowGlow(mat: MeshStandardMaterial) {
+export function addWindowGlow(
+  mat: MeshStandardMaterial,
+  extra?: (shader: Parameters<MeshStandardMaterial['onBeforeCompile']>[0]) => void,
+  key = 'kit-window-glow',
+) {
   mat.onBeforeCompile = (shader) => {
+    extra?.(shader)
     shader.uniforms.uGlow = { value: 2.6 }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uGlow;')
@@ -36,7 +57,7 @@ function addWindowGlow(mat: MeshStandardMaterial) {
         }`,
       )
   }
-  mat.customProgramCacheKey = () => 'kit-window-glow'
+  mat.customProgramCacheKey = () => key
 }
 
 /**
@@ -54,14 +75,15 @@ function baseLevel(g: BufferGeometry, minY: number): number {
   return p5 - p1 > 0.05 ? p5 - 0.004 : minY
 }
 
-export function useKit(): Map<string, KitPiece> {
-  const gltf = useModel(KIT_URL)
+export function useKit(url: string = KIT_URL): Map<string, KitPiece> {
+  const gltf = useModel(url)
   return useMemo(() => {
     const hit = cache.get(gltf.scene)
     if (hit) return hit
     const out = new Map<string, KitPiece>()
     let shared: MeshStandardMaterial | null = null
     const box = new Box3()
+    const offsets = new Map<string, Vector3>()
     gltf.scene.updateMatrixWorld(true)
     for (const node of gltf.scene.children) {
       let mesh: Mesh | null = null
@@ -74,8 +96,13 @@ export function useKit(): Map<string, KitPiece> {
       g.applyMatrix4(m.matrixWorld)
       g.computeBoundingBox()
       box.copy(g.boundingBox!)
+      // a far LOD must sit exactly where its piece sits: reuse the piece's offset
+      const baseName = node.name.endsWith('__lod1') ? node.name.slice(0, -6) : null
+      const known = baseName ? offsets.get(baseName) : undefined
       const c = box.getCenter(new Vector3())
-      g.translate(-c.x, -baseLevel(g, box.min.y), -c.z)
+      const off = known ?? new Vector3(c.x, baseLevel(g, box.min.y), c.z)
+      offsets.set(node.name, off)
+      g.translate(-off.x, -off.y, -off.z)
       g.computeBoundingSphere()
       if (!shared) {
         shared = (m.material as MeshStandardMaterial).clone()
@@ -86,6 +113,13 @@ export function useKit(): Map<string, KitPiece> {
       g.computeBoundingBox()
       const size = new Vector3(box.max.x - box.min.x, g.boundingBox!.max.y, box.max.z - box.min.z)
       out.set(node.name, { geometry: g, material: shared, size })
+    }
+    // far LODs share their piece's pivot and size
+    for (const [name, piece] of out) {
+      if (!name.endsWith('__lod1')) continue
+      const base = out.get(name.slice(0, -6))
+      if (base) base.far = piece.geometry
+      out.delete(name)
     }
     cache.set(gltf.scene, out)
     return out

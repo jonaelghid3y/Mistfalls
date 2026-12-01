@@ -20,7 +20,9 @@ const CONTROLS: Array<[string, string]> = [
 export function PlayOverlay() {
   const phase = useGame((s) => s.phase)
   const setPhase = useGame((s) => s.setPhase)
+  const ready = useGame((s) => s.worldReady)
   if (phase !== 'title' && phase !== 'paused') return null
+  if (phase === 'title' && !ready) return null
 
   const start = () => {
     unlockAudio()
@@ -41,7 +43,7 @@ export function PlayOverlay() {
             </li>
           ))}
         </ul>
-        <p className="overlay__note">Smash crates and barrels. Zombies arrive in the next build.</p>
+        <p className="overlay__note">Follow the forest path to the village. Something waits there.</p>
       </div>
     </div>
   )

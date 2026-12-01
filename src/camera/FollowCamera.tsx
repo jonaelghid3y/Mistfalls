@@ -9,6 +9,8 @@
  *   the way the camera jumps in immediately (never clips) and eases back out slowly.
  * - Trauma-based shake (`addTrauma`), FOV kick while sprinting.
  */
+import { CAMERA_GROUPS } from '../world/groups'
+import { listener } from '../audio/sfx'
 import { useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useRapier } from '@react-three/rapier'
@@ -112,7 +114,7 @@ export function FollowCamera() {
         max,
         true,
         rapier.QueryFilterFlags.EXCLUDE_SENSORS | rapier.QueryFilterFlags.EXCLUDE_DYNAMIC,
-        undefined,
+        CAMERA_GROUPS, // the invisible forest walls don't push the camera in
         undefined,
         exclude,
       )
@@ -137,6 +139,10 @@ export function FollowCamera() {
       st.dist = smoothDamp(st.dist, free, st.vd, cfg.returnTime, delta)
     }
     st.dist = Math.max(0.6, st.dist)
+    // the ears sit on the player, facing where the camera looks
+    listener.x = playerState.position.x
+    listener.z = playerState.position.z
+    listener.yaw = cameraState.yaw
 
     camera.position.copy(st.shoulderPt).addScaledVector(st.dir, st.dist)
     camera.lookAt(st.shoulderPt)
