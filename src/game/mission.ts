@@ -67,6 +67,22 @@ export const mission = {
 
 export const stageDef = () => STAGES[mission.stage]
 
+/** Per zone: how many zombies have been put there in all (first rising plus comebacks), and
+ * how many of them have fallen. A fight stage spends exactly its `need`: no more come than
+ * the objective counts, so "Clear the graveyard 0 / 5" means five zombies, full stop. */
+const spawned: Record<Zone, number> = { graveyard: 0, square: 0, street: 0, boss: 0 }
+const fallen: Record<Zone, number> = { graveyard: 0, square: 0, street: 0, boss: 0 }
+
+/** A zombie placed in `zone` at load. */
+export function registerZombie(zone: Zone | undefined) {
+  if (zone) spawned[zone]++
+}
+
+/** Unregister on unmount (dev hot reloads). */
+export function unregisterZombie(zone: Zone | undefined) {
+  if (zone) spawned[zone]--
+}
+
 /** The objective as shown, counts filled in. */
 export function objectiveText(): string {
   const d = stageDef()
@@ -75,12 +91,16 @@ export function objectiveText(): string {
 
 function go(stage: Stage) {
   mission.stage = stage
-  mission.kills = 0
+  const z = STAGES[stage].zone
+  mission.kills = z ? fallen[z] : 0
   mission.t = 0
   mission.version++
   const cp = CHECKPOINTS[stage]
   if (cp) mission.checkpoint = cp
   events.emit('mission', { stage })
+  // the zone was already cleared on the way in
+  const d = STAGES[stage]
+  if (d.need && mission.kills >= d.need) go(ORDER[ORDER.indexOf(stage) + 1]!)
 }
 
 /** May a zombie of this zone climb out of the ground now? */
@@ -90,12 +110,15 @@ export function mayRise(zone: Zone | undefined): boolean {
   return true
 }
 
-/** May a fallen zombie of this zone come back (and how soon, seconds)? -1 = stays dead. */
-export function respawnDelay(zone: Zone | undefined): number {
-  if (mission.stage === 'escape') return 2.5 // everything that fell gets back up
+/** A fallen zombie of `zone` has lain long enough: may it climb back out? Spends one from the
+ * stage's budget when it does. */
+export function claimRespawn(zone: Zone | undefined, deadFor: number): boolean {
+  if (mission.stage === 'escape') return deadFor > 2.5 // everything that fell gets back up
+  if (!zone || deadFor < 3) return false
   const d = stageDef()
-  if (zone && d.zone === zone && d.need && mission.kills < d.need) return 3
-  return -1
+  if (d.zone !== zone || !d.need || spawned[zone] >= d.need) return false
+  spawned[zone]++
+  return true
 }
 
 /** The dead are faster and tougher while you run for it. */
@@ -107,9 +130,11 @@ export function reportKill(zone: Zone | undefined, boss: boolean) {
     go('escape')
     return
   }
+  if (!zone || mission.stage === 'escape') return
+  fallen[zone]++
   const d = stageDef()
-  if (!zone || d.zone !== zone || !d.need) return
-  mission.kills++
+  if (d.zone !== zone || !d.need) return
+  mission.kills = fallen[zone]
   mission.version++
   if (mission.kills >= d.need) go(ORDER[ORDER.indexOf(mission.stage) + 1]!)
 }

@@ -37,7 +37,7 @@ import type { ZombieDef } from './zombieDefs'
 import { terrainHeight } from '../world/level'
 import { zombieSfx } from '../audio/sfx'
 import { bossState } from '../state/boss'
-import { escaping, mayRise, reportKill, respawnDelay, type Zone } from '../game/mission'
+import { claimRespawn, escaping, mayRise, registerZombie, reportKill, unregisterZombie, type Zone } from '../game/mission'
 
 let counter = 0
 
@@ -324,6 +324,10 @@ export function Zombie({
   }
 
   useEffect(() => {
+    registerZombie(zone)
+    return () => unregisterZombie(zone)
+  }, [zone])
+  useEffect(() => {
     return registerHittable({
       id: st.id,
       material: def.kind === 'knight' ? 'metal' : 'flesh',
@@ -480,8 +484,7 @@ export function Zombie({
       st.deadT += dt
       if (st.deadT > 4 && rb.isEnabled()) rb.setEnabled(false) // sinking: stop colliding
       // the mission says whether (and how soon) it climbs back out
-      const rd = respawnDelay(zone)
-      if (rd >= 0 && st.deadT > Math.max(RESPAWN_MIN, rd)) respawn()
+      if (st.deadT > RESPAWN_MIN && claimRespawn(zone, st.deadT)) respawn()
     } else if (st.air) {
       st.airT += dt
       if (st.airT > 0.15 && Math.abs(lv.y) < 0.4) {

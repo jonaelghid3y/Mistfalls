@@ -1,5 +1,5 @@
 /**
- * The mission on screen: the hero's spoken line with its subtitle typed out, a banner each
+ * The mission on screen: the hero's line typed out in a dialogue box, a banner each
  * time the mission moves on, the tower's scream when the boss falls, and the end screen
  * when you make it back to the jetty.
  */
@@ -22,34 +22,49 @@ const BANNERS: Partial<Record<Stage, string>> = {
   escape: 'Something woke in the tower',
 }
 
+/** The opening line: who says it and what. */
+const SPEAKER = 'Wanderer'
 const LINE = 'What is this feeling in the air...? Something is wrong.'
 const LINE_AT = 1.4
-const TYPE_CPS = 24
+const TYPE_CPS = 30
+/** Seconds the box stays up once the line has finished typing. */
+const HOLD = 3.4
 
 export function MissionHud() {
-  const sub = useRef<HTMLDivElement>(null)
+  const dlg = useRef<HTMLDivElement>(null)
+  const txt = useRef<HTMLDivElement>(null)
   const [banner, setBanner] = useState<{ head: string; text: string; key: number } | null>(null)
   const [won, setWon] = useState(() => mission.stage === 'won')
   useEffect(() => {
     let raf = 0
     let said = false
     let t0 = 0
+    let shown = 0
     const tick = () => {
       raf = requestAnimationFrame(tick)
-      const el = sub.current
-      if (!el) return
+      const box = dlg.current
+      const el = txt.current
+      if (!box || !el) return
       // the opening line, once, a moment after you arrive
       if (!said && mission.stage === 'intro' && mission.t > LINE_AT) {
         said = true
         t0 = performance.now()
-        sfx.say('hero_wrong')
+        box.classList.add('dialogue--open')
       }
       if (!said || !t0) return
       const s = (performance.now() - t0) / 1000
       const n = Math.min(LINE.length, Math.floor(s * TYPE_CPS))
-      el.textContent = LINE.slice(0, n)
-      el.style.opacity = s < 5.2 ? '1' : '0'
-      if (s > 6) t0 = 0
+      if (n !== shown) {
+        // a tick every other letter, none on spaces and pauses
+        if (n % 2 === 0 && /[a-z]/i.test(LINE[n - 1] ?? '')) sfx.blip()
+        shown = n
+        el.textContent = LINE.slice(0, n)
+      }
+      box.classList.toggle('dialogue--done', n >= LINE.length)
+      if (s > LINE.length / TYPE_CPS + HOLD) {
+        box.classList.remove('dialogue--open')
+        t0 = 0
+      }
     }
     raf = requestAnimationFrame(tick)
     const off = events.on('mission', ({ stage }) => {
@@ -81,7 +96,11 @@ export function MissionHud() {
   }, [banner])
   return (
     <>
-      <div className="subtitle" ref={sub} />
+      <div className="dialogue" ref={dlg}>
+        <div className="dialogue__name">{SPEAKER}</div>
+        <div className="dialogue__text" ref={txt} />
+        <div className="dialogue__more" />
+      </div>
       {banner && (
         <div className={`mbanner${mission.stage === 'escape' ? ' mbanner--alarm' : ''}`} key={banner.key}>
           <div className="mbanner__head">{banner.head}</div>

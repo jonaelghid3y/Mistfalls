@@ -17,6 +17,8 @@ import { pub } from '../core/paths'
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
 let noiseBuf: AudioBuffer | null = null
+/** The aura loop's output gain, built on first use. */
+let auraNodes: GainNode | null = null
 
 function ac(): AudioContext | null {
   if (!SOUND_ENABLED || typeof window === 'undefined') return null
@@ -217,6 +219,72 @@ export const sfx = {
     const c = ac()
     if (!c) return
     sample(c, line, listener.x, listener.z, { gain: 1, vary: 0 })
+  },
+  /** The charged aura's roar: a loop of rushing air and a low electric drone, faded to
+   * `level` (0 silences it; the nodes stay built and idle). */
+  aura(level: number) {
+    const c = level > 0 || auraNodes ? ac() : null
+    if (!c) return
+    if (!auraNodes) {
+      const out = c.createGain()
+      out.gain.value = 0
+      out.connect(master!)
+      // rushing air: looped noise through a sweeping bandpass
+      const src = c.createBufferSource()
+      src.buffer = noiseBuf
+      src.loop = true
+      const bp = c.createBiquadFilter()
+      bp.type = 'bandpass'
+      bp.frequency.value = 900
+      bp.Q.value = 0.8
+      const lfo = c.createOscillator()
+      lfo.frequency.value = 3.3
+      const lfoG = c.createGain()
+      lfoG.gain.value = 350
+      lfo.connect(lfoG).connect(bp.frequency)
+      const airG = c.createGain()
+      airG.gain.value = 0.22
+      src.connect(bp).connect(airG).connect(out)
+      // the drone: two detuned saws, low-passed, with a fast tremolo for the "charged" buzz
+      const lp = c.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = 420
+      const trem = c.createGain()
+      trem.gain.value = 0.11
+      const tl = c.createOscillator()
+      tl.frequency.value = 23
+      const tlG = c.createGain()
+      tlG.gain.value = 0.05
+      tl.connect(tlG).connect(trem.gain)
+      for (const f of [55, 55.7, 110.4]) {
+        const o = c.createOscillator()
+        o.type = 'sawtooth'
+        o.frequency.value = f
+        o.connect(lp)
+        o.start()
+      }
+      lp.connect(trem).connect(out)
+      src.start()
+      lfo.start()
+      tl.start()
+      auraNodes = out
+    }
+    auraNodes.gain.setTargetAtTime(level * 0.9, c.currentTime, 0.12)
+  },
+  /** A snap of static off the aura. */
+  crackle() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    for (let i = 0; i < 3; i++) noise(c, t + i * 0.025 + Math.random() * 0.02, 0.03 + Math.random() * 0.03, 3000, 6000, 1.2, 0.12, 'highpass', master!, 0.001)
+  },
+  /** One letter of dialogue typing out: a soft wooden tick, pitched a little each time. */
+  blip() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    const f = 330 + Math.random() * 60
+    tone(c, t, 0.05, f, f * 0.92, 0.035, 'triangle')
   },
   /** From the tower when the boss falls: a shriek higher and thinner than any of them. */
   towerScream(x: number, z: number) {

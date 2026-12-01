@@ -645,20 +645,63 @@ canvas {
 }
 
 /* ---- the mission: spoken line, stage banners, the way out ---- */
-.subtitle {
+.dialogue {
   position: fixed;
   left: 50%;
-  bottom: 21vh;
-  transform: translateX(-50%);
-  max-width: min(720px, 86vw);
-  text-align: center;
-  font: italic 500 clamp(16px, 2.1vw, 22px)/1.35 var(--font-body);
-  color: #f4ead8;
-  text-shadow: 0 0 10px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 1);
+  top: 11vh;
+  width: min(620px, calc(100vw - 32px));
+  transform: translate(-50%, -14px);
   opacity: 0;
-  transition: opacity 0.6s;
+  transition: opacity 0.35s, transform 0.35s;
   pointer-events: none;
+  user-select: none;
   z-index: 12;
+  padding: 22px 26px 18px;
+  background: linear-gradient(180deg, rgba(26, 22, 18, 0.92), rgba(12, 10, 9, 0.94));
+  border: 1px solid rgba(214, 178, 110, 0.55);
+  border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 0 0 3px rgba(0, 0, 0, 0.35), inset 0 0 0 4px rgba(214, 178, 110, 0.14);
+}
+.dialogue--open {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.dialogue__name {
+  position: absolute;
+  top: -13px;
+  left: 18px;
+  padding: 3px 14px 4px;
+  font: 600 13px/1.2 var(--font-body);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #2a1d0c;
+  background: linear-gradient(180deg, #f0d79c, #c79a4c);
+  border-radius: 3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.dialogue__text {
+  min-height: 2.7em;
+  font: 500 clamp(16px, 1.9vw, 19px)/1.4 var(--font-body);
+  color: #f1e8d6;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+.dialogue__more {
+  position: absolute;
+  right: 16px;
+  bottom: 10px;
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-top-color: #d8b670;
+  opacity: 0;
+}
+.dialogue--done .dialogue__more {
+  opacity: 1;
+  animation: dialogue-more 0.9s ease-in-out infinite;
+}
+@keyframes dialogue-more {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
 }
 .mbanner {
   position: fixed;
