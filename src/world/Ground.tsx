@@ -225,8 +225,8 @@ export function Ground({ streets, trails }: { streets: StreetShape[]; trails: St
             // forest-floor photo is warm orange, so pull its saturation down and tint it cool
             {
               float l = dot(sampledDiffuseColor.rgb, vec3(0.3, 0.55, 0.15));
-              vec3 cool = l * vec3(0.78, 0.76, 0.98);
-              sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, cool, 0.35 + 0.35 * gW.z);
+              vec3 cool = l * vec3(0.86, 0.86, 0.9);
+              sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, cool, 0.25 + 0.25 * gW.z);
             }
             // wet dark mud below the waterline
             float mud = smoothstep(-0.05, -0.45, vWY);

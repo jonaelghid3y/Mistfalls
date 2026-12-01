@@ -11,9 +11,9 @@ import { useThree } from '@react-three/fiber'
 import { lightning } from '../vfx/screenFx'
 import { playerState } from '../player/playerState'
 
-export const FOG = '#22243a'
+export const FOG = '#1d2231'
 const FOG_C = new Color(FOG)
-const STORM_C = new Color('#7f86c0')
+const STORM_C = new Color('#7d8eb0')
 const NO_FOG = new URLSearchParams(window.location.search).has('nofog') // dev: layout shots
 
 /** Moonlight: high and cold from the north-west (offset from the lit point to the light). */
@@ -82,14 +82,14 @@ export function Atmosphere() {
       <color attach="background" args={[FOG]} />
       <fogExp2 attach="fog" args={[FOG, NO_FOG ? 0.002 : 0.05]} />
       <DuskEnvironment intensity={0.28} />
-      <hemisphereLight args={['#4a5590', '#15131f', 0.5]} />
+      <hemisphereLight args={['#4f6684', '#17140f', 0.5]} />
       <directionalLight
         ref={(l) => {
           sun.current = l
           // the shadow pass also draws the shadow-only layer (the trees' shadow cards)
           l?.shadow.camera.layers.enable(SHADOW_ONLY_LAYER)
         }}
-        color="#a9bcff"
+        color="#b4c6ea"
         intensity={1.25}
         castShadow
         shadow-mapSize={[SHADOW_RES, SHADOW_RES]}

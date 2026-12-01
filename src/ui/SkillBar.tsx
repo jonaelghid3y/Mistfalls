@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { SKILLS, skillCooldown, ult, type SkillId } from '../combat/skills'
+import { sfx } from '../audio/sfx'
 
 /** Skill glyphs (24×24, stroked): drawn as light, so they glow on the dark slots. */
 const ICONS: Record<SkillId, React.ReactNode> = {
@@ -45,6 +46,7 @@ export function SkillBar() {
   useEffect(() => {
     let raf = 0
     const was = SLOTS.map(() => true)
+    let full = ult.meter >= 1
     const tick = () => {
       SLOTS.forEach(([id], i) => {
         const el = refs.current[i]
@@ -65,6 +67,8 @@ export function SkillBar() {
         if (cd) cd.textContent = ready || id === 'sunder' ? '' : String(Math.ceil(skillCooldown[id]))
       })
       const m = ult.meter
+      if (m >= 1 && !full) sfx.ultReady()
+      full = m >= 1
       if (bar.current) {
         bar.current.style.setProperty('--fill', String(m))
         bar.current.classList.toggle('ultbar--full', m >= 1)

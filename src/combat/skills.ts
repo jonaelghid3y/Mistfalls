@@ -25,7 +25,7 @@ export const skillCooldown: Record<SkillId, number> = { iaido: 0, blink: 0, sund
  */
 export const ult = { meter: 0 }
 /** Damage that fills the meter from empty. */
-export const ULT_FILL = 40
+export const ULT_FILL = 100
 export function addUlt(damage: number) {
   ult.meter = Math.min(1, ult.meter + damage / ULT_FILL)
 }
@@ -102,3 +102,6 @@ export function blinkChain(
   }
   return out
 }
+
+// dev aid: headless tests can fill the ultimate
+if (import.meta.env.DEV) Object.assign(window, { __ult: ult })

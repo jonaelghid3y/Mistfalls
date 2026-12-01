@@ -200,7 +200,13 @@ function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }, orbs
           vec3 c = diffuseColor.rgb;
           float leaf = smoothstep(0.015, 0.08, c.g - max(c.r, c.b * 0.85));
           float l = dot(c, vec3(0.3, 0.59, 0.11));
-          vec3 magic = mix(vec3(0.42, 0.62, 0.78), vec3(0.66, 0.52, 0.86), smoothstep(0.35, 0.75, vTreeW.y / 9.0 + 0.2 * sin(vTreeW.x * 0.11 + vTreeW.z * 0.07)));
+          ${orbs
+            ? '// the willows keep their purple: the one magic colour of the woods\n          vec3 magic = mix(vec3(0.42, 0.62, 0.78), vec3(0.66, 0.52, 0.86), smoothstep(0.35, 0.75, vTreeW.y / 9.0 + 0.2 * sin(vTreeW.x * 0.11 + vTreeW.z * 0.07)));'
+            : `// the rest is a real night forest: deep moss green to cold teal, with stands of
+          // turning amber here and there
+          float n1 = 0.5 + 0.5 * sin(vTreeW.x * 0.13 + vTreeW.z * 0.09) * cos(vTreeW.z * 0.07 - vTreeW.x * 0.05);
+          vec3 magic = mix(vec3(0.34, 0.6, 0.38), vec3(0.36, 0.62, 0.66), smoothstep(0.2, 0.8, n1 + vTreeW.y / 18.0));
+          magic = mix(magic, vec3(0.86, 0.56, 0.26), smoothstep(0.78, 0.95, 0.5 + 0.5 * sin(vTreeW.x * 0.071 - vTreeW.z * 0.113)) * 0.8);`}
           diffuseColor.rgb = mix(c, l * magic * 1.6, leaf * 0.75);
           vLeaf = leaf;
         }`,
@@ -269,7 +275,7 @@ function impostor(kind: Exclude<Kind, 'rock'>, heightUnits: number) {
       { vec3 c = diffuseColor.rgb;
         float leaf = smoothstep(0.015, 0.08, c.g - max(c.r, c.b * 0.85));
         float l = dot(c, vec3(0.3, 0.59, 0.11));
-        c = mix(c, l * vec3(0.5, 0.56, 0.84) * 1.6, leaf * 0.75);
+        c = mix(c, l * ${kind === 'willow' ? 'vec3(0.5, 0.56, 0.84)' : 'vec3(0.38, 0.62, 0.5)'} * 1.6, leaf * 0.75);
         diffuseColor.rgb = c * vec3(0.3, 0.3, 0.38) + ${kind === 'willow' ? 'vec3(1.0, 0.92, 1.0) * smoothstep(0.62, 0.85, l) * 1.2' : 'vec3(0.0)'}; }`,
     )
   }

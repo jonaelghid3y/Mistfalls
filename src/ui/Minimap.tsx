@@ -1,7 +1,7 @@
 /**
  * Minimap (top right): a round, moonlit map of the paths, streets and river around the
  * player, turned so that where the camera looks is always up. The next goal glows on it as
- * a violet star (pinned to the rim with an arrow when it's further away), and a short line
+ * a gold star (pinned to the rim with an arrow when it's further away), and a short line
  * under the map says what to do. Drawn on a canvas straight from the level layout, so it
  * always matches the level.
  */
@@ -38,17 +38,18 @@ function baseMap(): HTMLCanvasElement {
       const k = (j * w + i) * 4
       const rv = riverAt(x, z)
       if (rv.d < rv.p.shore || inWater(x, z)) {
-        img.data.set([70, 96, 170, 230], k)
+        img.data.set([38, 92, 112, 235], k)
         continue
       }
       const wd = walkDist(x, z)
-      if (wd < 0) img.data.set([150, 132, 196, 235], k)
-      else if (wd < 1.2) img.data.set([96, 84, 132, 160], k)
+      // packed earth where you can walk, a mossy fringe at its edge (the dark woods beyond)
+      if (wd < 0) img.data.set([122, 104, 80, 240], k)
+      else if (wd < 1.2) img.data.set([54, 74, 56, 200], k)
     }
   g.putImageData(img, 0, 0)
   // cobbled streets a shade brighter
   g.globalCompositeOperation = 'source-atop'
-  g.strokeStyle = g.fillStyle = 'rgba(214, 204, 240, 0.55)'
+  g.strokeStyle = g.fillStyle = 'rgba(196, 188, 170, 0.7)'
   g.lineCap = g.lineJoin = 'round'
   for (const s of STREETS) {
     if (s.path) {
@@ -122,7 +123,7 @@ export function Minimap() {
       g.beginPath()
       g.arc(c, c, c - 3, 0, Math.PI * 2)
       g.clip()
-      g.fillStyle = 'rgba(14, 12, 28, 0.78)'
+      g.fillStyle = 'rgba(16, 24, 20, 0.85)'
       g.fillRect(0, 0, SIZE, SIZE)
       if (base) {
         const k = S / PPM
@@ -142,7 +143,7 @@ export function Minimap() {
       g.font = '11px serif'
       g.textAlign = 'center'
       g.textBaseline = 'middle'
-      g.fillStyle = 'rgba(236, 228, 255, 0.85)'
+      g.fillStyle = 'rgba(255, 226, 170, 0.95)'
       for (const m of MARKS) g.fillText(m.glyph, sx(m.x, m.z), sy(m.x, m.z))
       // the goal: a pulsing star, or an arrow on the rim when it's off the map
       const gx = sx(cur.x, cur.z) - c
@@ -154,9 +155,9 @@ export function Minimap() {
       const ay = gd > rim ? (gy / gd) * rim : gy
       g.save()
       g.translate(c + ax, c + ay)
-      g.shadowColor = '#c9a6ff'
+      g.shadowColor = '#ffb347'
       g.shadowBlur = 10 * pulse
-      g.fillStyle = `rgba(222, 196, 255, ${0.7 + 0.3 * pulse})`
+      g.fillStyle = `rgba(255, 206, 110, ${0.75 + 0.25 * pulse})`
       if (gd > rim) {
         g.rotate(Math.atan2(gy, gx))
         g.beginPath()
@@ -197,12 +198,12 @@ export function Minimap() {
       g.restore()
       g.restore()
       // the rim
-      g.strokeStyle = 'rgba(190, 160, 255, 0.75)'
+      g.strokeStyle = 'rgba(214, 176, 106, 0.85)'
       g.lineWidth = 2
       g.beginPath()
       g.arc(c, c, c - 3, 0, Math.PI * 2)
       g.stroke()
-      g.strokeStyle = 'rgba(190, 160, 255, 0.25)'
+      g.strokeStyle = 'rgba(12, 11, 15, 0.7)'
       g.lineWidth = 6
       g.beginPath()
       g.arc(c, c, c - 7, 0, Math.PI * 2)

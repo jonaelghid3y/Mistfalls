@@ -208,6 +208,19 @@ export const sfx = {
     if (!c) return
     noise(c, c.currentTime, big ? 0.24 : 0.16, 400, 1400, 1.1, big ? 0.35 : 0.25, 'bandpass', master!, 0.04)
   },
+  /** The ultimate is charged: a rising shimmer and a low hum, once. */
+  ultReady() {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    const send = c.createGain()
+    send.gain.value = 0.6
+    send.connect(reverb(c))
+    tone(c, t, 0.9, 520, 1040, 0.07, 'triangle', send)
+    tone(c, t + 0.08, 0.9, 780, 1560, 0.05, 'sine', send)
+    tone(c, t, 0.7, 70, 110, 0.25, 'sine', bus(c))
+    noise(c, t, 0.6, 2000, 7000, 3, 0.08, 'bandpass', send, 0.2)
+  },
   /** The ultimate coiling: a rumble and a rising, singing charge under the slow motion. */
   ultCharge() {
     const c = ac()

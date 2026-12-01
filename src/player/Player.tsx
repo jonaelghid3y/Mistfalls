@@ -43,6 +43,7 @@ import {
 import { playerState } from './playerState'
 import { PlaceholderBody, type BodyAnim } from './PlaceholderBody'
 import { StaminaRing } from './StaminaRing'
+import { UltAura } from './UltAura'
 
 const PLAYER_ID = 'player'
 const DEG = Math.PI / 180
@@ -1036,6 +1037,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
         )}
       </group>
       <StaminaRing />
+      <UltAura />
     </>
   )
 }
