@@ -312,8 +312,9 @@ export const sfx = {
     tone(c, t + 0.1, 0.9, 400, 1600, 0.06, 'triangle', o)
     noise(c, t + 0.2, 0.8, 1500, 6000, 4, 0.12, 'bandpass', o, 0.5)
   },
-  /** The ultimate landing: Jonael's big swing and heavy hit pitched way down, a deep boom,
-   * a thunder crack and a long rumble rolling away through the reverb. */
+  /** The ultimate landing: one enormous cut. The air tears open with a long rising whoosh
+   * (Jonael's big swing and slash layered), the blade sings with a bright metallic ring that
+   * hangs in the reverb, then the wave hits with a heavy blow and a deep boom underneath. */
   ultRelease() {
     const c = ac()
     if (!c) return
@@ -321,17 +322,27 @@ export const sfx = {
     const o = bus(c)
     const x = listener.x
     const z = listener.z
-    sample(c, 'swing_big', x, z, { gain: 1, rate: 0.75, vary: 0.03 })
-    sample(c, 'hit_heavy', x, z, { gain: 1, rate: 0.55, vary: 0.03 })
-    sample(c, 'hit_metal', x, z, { gain: 0.35, rate: 0.6, vary: 0.03 })
-    tone(c, t, 1.1, 90, 24, 1, 'sine', o)
-    tone(c, t, 0.4, 180, 40, 0.5, 'triangle', o)
-    noise(c, t, 0.3, 5000, 900, 0.5, 0.6, 'highpass', o, 0.002)
-    noise(c, t + 0.04, 2.4, 900, 40, 0.4, 0.75, 'lowpass', o, 0.01)
     const send = c.createGain()
     send.gain.value = 0.9
     send.connect(reverb(c))
-    noise(c, t + 0.05, 1.6, 600, 80, 0.5, 0.5, 'lowpass', send, 0.02)
+    // the tear through the air: recorded swings, slowed a touch for weight, plus a sweeping
+    // band of wind that rises as the blade comes round
+    sample(c, 'swing_big', x, z, { gain: 1.3, rate: 0.85, vary: 0.02 })
+    sample(c, 'swing_slash', x, z, { gain: 1.1, rate: 0.9, vary: 0.02, at: 0.03 })
+    sample(c, 'swing_heavy', x, z, { gain: 0.9, rate: 0.7, vary: 0.02, at: 0.01 })
+    noise(c, t, 0.32, 350, 4200, 2.2, 0.55, 'bandpass', o, 0.18)
+    noise(c, t + 0.02, 0.5, 600, 5000, 1.5, 0.3, 'bandpass', send, 0.2)
+    // the blade sings: a crack of torn air, the metal ring, and long high partials into the hall
+    noise(c, t + 0.16, 0.08, 6000, 3000, 0.7, 0.7, 'highpass', o, 0.001)
+    sample(c, 'hit_metal', x, z, { gain: 0.8, rate: 1.0, vary: 0.02, at: 0.15 })
+    sample(c, 'hit_metal', x, z, { gain: 0.5, rate: 0.72, vary: 0.02, at: 0.17 })
+    tone(c, t + 0.15, 1.8, 2650, 2600, 0.06, 'sine', send)
+    tone(c, t + 0.15, 1.4, 3980, 3930, 0.035, 'sine', send)
+    tone(c, t + 0.15, 1.1, 5310, 5250, 0.02, 'sine', send)
+    // the wave lands: a heavy blow and a deep boom under everything
+    sample(c, 'hit_heavy', x, z, { gain: 1.1, rate: 0.75, vary: 0.02, at: 0.2 })
+    tone(c, t + 0.2, 1.0, 85, 28, 0.9, 'sine', o)
+    noise(c, t + 0.22, 1.6, 700, 50, 0.4, 0.45, 'lowpass', send, 0.01)
   },
   /** The hero falls: a heavy body blow, a low swell and a dull toll fading into the mist. */
   death() {
@@ -615,7 +626,7 @@ function sample(
   name: SampleName,
   x: number,
   z: number,
-  o: { gain?: number; rate?: number; vary?: number; offset?: number; dur?: number; fade?: number; reach?: number } = {},
+  o: { gain?: number; rate?: number; vary?: number; offset?: number; dur?: number; fade?: number; reach?: number; at?: number } = {},
 ): boolean {
   const buf = samples.get(name)
   if (!buf) return false
@@ -623,7 +634,7 @@ function sample(
   const dz = z - listener.z
   const fall = 1 / (1 + (Math.hypot(dx, dz) / (o.reach ?? 8)) ** 2)
   if (fall < 0.03) return true
-  const t = c.currentTime + 0.005
+  const t = c.currentTime + 0.005 + (o.at ?? 0)
   const src = c.createBufferSource()
   src.buffer = buf
   src.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (o.vary ?? 0.07))
