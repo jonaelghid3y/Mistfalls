@@ -127,7 +127,7 @@ function scatterTrees(wall: Uint8Array, nx: number): Placed[] {
   }
   const add = (x: number, z: number, edge: boolean) => {
     const wd = walkDist(x, z)
-    if (wd < (edge ? 0.6 : 1.2)) return
+    if (wd < (edge ? 1.0 : 1.6)) return // trunks and crowns stay off the path
     if (onDeck(x, z) || inWater(x, z, 0.8)) return
     if (nearDeck(x, z, 2.5)) return
     const rv = riverAt(x, z)
@@ -176,6 +176,9 @@ const WIND = /* glsl */ `
     transformed.z += cos(uTime * 0.7 + ph * 1.3) * 0.008 * k;
   }`
 
+/** The hero's chest, for the see-through cut in the trees between him and the camera. */
+const uPlayer = { value: new Vector3() }
+
 /** The kit's own material (same grading as the houses: rough, no metal, lantern glow) plus wind. */
 function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }, orbs = false) {
   const m = new MeshStandardMaterial().copy(base)
@@ -183,6 +186,7 @@ function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }, orbs
     m,
     (sh) => {
       sh.uniforms.uTime = uTime
+      sh.uniforms.uPlayer = uPlayer
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nuniform float uTime;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WIND)
@@ -218,14 +222,22 @@ function treeMaterial(base: MeshStandardMaterial, uTime: { value: number }, orbs
           '#include <emissivemap_fragment>',
           '#include <emissivemap_fragment>\n{ float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); totalEmissiveRadiance += vec3(1.0, 0.92, 1.0) * smoothstep(0.6, 0.85, lum) * 1.4 + diffuseColor.rgb * 0.12; }',
         )
-      // trees between the camera and the player dissolve (dithered), so the narrow forest
-      // paths never turn into a screen full of bark
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTreeW;').replace(
+      // trees right by the camera, and any branch between the camera and the hero, dissolve
+      // (dithered), so the narrow forest paths never turn into a screen full of bark
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTreeW;\nuniform vec3 uPlayer;').replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
         {
           float cd = distance(vTreeW, cameraPosition);
-          float keep = smoothstep(2.2, 5.0, cd);
+          float keep = smoothstep(3.0, 6.5, cd);
+          vec3 cp = uPlayer - cameraPosition;
+          float L = length(cp);
+          vec3 dir = cp / max(L, 1e-3);
+          float tp = dot(vTreeW - cameraPosition, dir);
+          float rd = distance(vTreeW, cameraPosition + dir * clamp(tp, 0.0, L));
+          // a soft tube round the line of sight, ending just short of the hero
+          float inLine = (1.0 - smoothstep(1.4, 3.0, rd)) * (1.0 - smoothstep(L - 1.2, L - 0.4, tp));
+          keep = min(keep, 1.0 - inLine * 0.92);
           float dith = fract(dot(floor(gl_FragCoord.xy), vec2(0.5, 0.25)) + fract(gl_FragCoord.y * 0.5) * 0.5);
           if (keep < 0.999 && dith > keep) discard;
         }`,
@@ -372,13 +384,18 @@ export function ForestWalls() {
 }
 
 /** Within this distance trees draw at full detail; beyond FAR they are left to the fog. */
-const NEAR = 12
+const NEAR = 14
+/** A tree that went detailed stays so until this much further out, so it can't flick back
+ * and forth at the edge. */
+const NEAR_HYST = 4
 const FAR = 46
 /** Trees within this of the hero cast shadow cards (covers the moon's shadow square). */
 const SHADOW_R = 52
 
 interface KindSet {
   list: Placed[]
+  /** 1 while drawn as the full mesh (with hysteresis), per tree. */
+  isNear: Uint8Array
   near: InstancedMesh
   far: InstancedMesh
   shadow: InstancedMesh
@@ -418,7 +435,7 @@ export function ForestTrees() {
         m.frustumCulled = false
         m.receiveShadow = true
       }
-      sets.push({ list, near, far, shadow, scale: HEIGHT[kind] / piece.size.y })
+      sets.push({ list, isNear: new Uint8Array(list.length), near, far, shadow, scale: HEIGHT[kind] / piece.size.y })
     }
     // boulders stay simple code-built rocks
     const rockList = trees.filter((t) => t.kind === 'rock')
@@ -439,8 +456,9 @@ export function ForestTrees() {
   const st = useMemo(() => ({ t: 1, m: new Matrix4(), q: new Quaternion(), s: new Vector3(), p: new Vector3(), up: new Vector3(0, 1, 0) }), [])
   useFrame((_, dt) => {
     uTime.value += Math.min(dt, 0.05)
+    uPlayer.value.set(playerState.position.x, playerState.position.y + 0.5, playerState.position.z)
     st.t += dt
-    if (st.t < 0.2) return
+    if (st.t < 0.1) return
     st.t = 0
     const cx = camera.position.x
     const cz = camera.position.z
@@ -450,7 +468,8 @@ export function ForestTrees() {
       let n = 0
       let f = 0
       let sh = 0
-      for (const t of set.list) {
+      for (let i = 0; i < set.list.length; i++) {
+        const t = set.list[i]!
         const d = Math.hypot(t.x - cx, t.z - cz)
         // shadow cards around the hero (the moon's shadow square), drawn or not
         const sd = Math.hypot(t.x - px, t.z - pz)
@@ -460,7 +479,11 @@ export function ForestTrees() {
         st.m.compose(st.p.set(t.x, t.y, t.z), st.q, st.s)
         if (sd < SHADOW_R) set.shadow.setMatrixAt(sh++, st.m)
         if (d > FAR) continue
-        if (d < NEAR) set.near.setMatrixAt(n++, st.m)
+        // detail goes by the hero's distance, not the camera's: swinging the camera round
+        // him then never swaps trees, only walking does, and with slack either way
+        const nd = sd < NEAR ? 1 : sd > NEAR + NEAR_HYST ? 0 : set.isNear[i]!
+        set.isNear[i] = nd
+        if (nd) set.near.setMatrixAt(n++, st.m)
         else set.far.setMatrixAt(f++, st.m)
       }
       set.near.count = n
