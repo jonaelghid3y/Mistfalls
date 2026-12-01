@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { PerformanceMonitor } from '@react-three/drei'
 import { WarmUp } from './WarmUp'
 import { Canvas } from '@react-three/fiber'
 import { Physics } from '@react-three/rapier'
@@ -106,15 +107,22 @@ export function App() {
   const quality = useSettings((s) => s.quality)
   const preset = QUALITY_PRESETS[quality]
   usePreload()
+  // sharp on high-density screens, but never more than 1.5x the pixels (2x is 78 % more work
+  // for detail the mist and the grain hide); steps down by itself if frames start to drop
+  const maxDpr = Math.min(window.devicePixelRatio, 1.5) * preset.dpr
+  const [dpr, setDpr] = useState(maxDpr)
 
   return (
     <>
       <Canvas
         shadows={{ type: PCFShadowMap }}
-        dpr={[preset.dpr, Math.min(window.devicePixelRatio, 2) * preset.dpr]}
+        dpr={dpr}
         camera={{ fov: 50, near: 0.1, far: PARAMS.has('nofog') ? 400 : 90, position: [0, 4, 9] }}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
-        onCreated={({ gl }) => {
+        // (the post chain renders off-screen and smooths edges with SMAA: MSAA here is wasted)
+        gl={{ antialias: LEVEL !== 'village', powerPreference: 'high-performance' }}
+        onCreated={({ gl, scene }) => {
+          // dev aid: headless profiling reads the renderer's counters
+          if (import.meta.env.DEV) Object.assign(window, { __gl: gl, __scene: scene })
           gl.toneMapping = ACESFilmicToneMapping
           gl.outputColorSpace = SRGBColorSpace
         }}
@@ -122,6 +130,11 @@ export function App() {
         {/* the world mounts once every file is preloaded, so models load from the cache */}
         {phase !== 'loading' && (
           <Suspense fallback={null}>
+            <PerformanceMonitor
+              onDecline={() => setDpr((d) => Math.max(preset.dpr * 0.8, d - 0.25))}
+              onIncline={() => setDpr((d) => Math.min(maxDpr, d + 0.25))}
+              flipflops={3}
+            />
             <Physics timeStep={FIXED_STEP} paused={phase !== 'playing'}>
               <LoopDriver />
               <Systems />

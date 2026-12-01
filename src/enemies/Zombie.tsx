@@ -260,6 +260,8 @@ export function Zombie({
       riseT: -2,
       throwT: -1,
       grabT: -1,
+      animAcc: 0,
+      animTick: Math.floor(Math.random() * 3),
       grabCd: 3,
       holding: false,
       screamT: -1,
@@ -776,7 +778,7 @@ export function Zombie({
     st.speed = Math.hypot(vx, vz)
   }, 4)
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const dt = Math.min(delta, 0.05) * gameLoop.timeScale
     const frozen = gameLoop.isFrozen(st.id)
     anim.frozen = frozen
@@ -795,7 +797,15 @@ export function Zombie({
     if (dp && st.riseT === -1) ((window as unknown as { __zbuilt?: Record<string, unknown> }).__zbuilt ??= {})[def.kind] = built
     if (dp) Object.assign(anim, { speed: 0, attack: -1, hit: -1, dead: -1, down: -1, roar: -1, combo: undefined, frozen: false }, dp)
     // buried ones cost nothing: no pose, no skinned draw
-    if (!ZOMBIE_REST && st.riseT !== -2) built.animator.update(dt, anim)
+    // animation LOD: far ones pose every 2nd / 3rd frame with the time they missed
+    st.animAcc += dt
+    st.animTick++
+    const cd = camera.position.distanceTo(st.pos)
+    const every = cd > 32 ? 3 : cd > 18 ? 2 : 1
+    if (!ZOMBIE_REST && st.riseT !== -2 && (every === 1 || st.animTick % every === 0)) {
+      built.animator.update(st.animAcc, anim)
+      st.animAcc = 0
+    }
     if (built.swordHolder) {
       // follow the clip's weapon socket, as the player's katana does
       const hs = built.animator.handSlot()

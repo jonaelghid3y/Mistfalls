@@ -9,7 +9,7 @@ import { Ground, GroundCollider } from './Ground'
 import { KitBatch, KitProp, type PropPlacement } from './KitProp'
 import { Breakable } from './Breakable'
 import { Zombies } from '../enemies/Zombies'
-import { Lamp } from './Lamp'
+import { Lamp, LampLights, lampFlame } from './Lamp'
 import { Atmosphere } from './Atmosphere'
 import { FogWatchers } from './FogWatchers'
 import { Water } from './Water'
@@ -115,6 +115,8 @@ const LAMPS: Array<[number, number, number, number]> = [
   [2.7, 0, 24.6, Math.PI],
 ]
 
+const FLAMES = LAMPS.map(([x, y, z, r]) => lampFlame([x, y + terrainHeight(x, z), z], r))
+
 export function Village() {
   return (
     <>
@@ -143,6 +145,7 @@ export function Village() {
       {LAMPS.map(([x, y, z, r], i) => (
         <Lamp key={i} pos={[x, y + terrainHeight(x, z), z]} rotY={r} flickerSeed={i} />
       ))}
+      <LampLights flames={FLAMES} />
 
       {/* things to smash */}
       <Breakable name="crate" pos={[-2.2, 0, 12]} rotY={0.3} scale={P} />

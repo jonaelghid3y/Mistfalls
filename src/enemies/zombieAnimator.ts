@@ -190,19 +190,23 @@ export class ZombieAnimator {
     over(st.attackClip, this.attackW)
     over(CLIP.hit, this.hitW * 0.85)
     over(CLIP.death, this.deadW)
+    // the zombie pack's walk/run/idle as the base, faded out under attacks, flinches and falls
+    const lw = this.moves ? (st.loco ?? 0) * (1 - this.attackW) * (1 - this.hitW) * (1 - this.deadW) * (1 - this.comboW) : 0
+    this.locoW = lw
+    // fully covered by the pack's walk (and no arms of its own to keep): skip the KayKit pass
+    const covered = lw > 0.995 && st.locoArms !== false
     for (const [name, act] of this.actions) act.setEffectiveWeight(w.get(name) ?? 0)
-    this.rt.mixer.update(tdt)
-    this.rt.apply()
-    const pull = (st.restPull ?? 0) * (1 - this.deadW)
+    if (!covered) {
+      this.rt.mixer.update(tdt)
+      this.rt.apply()
+    }
+    const pull = covered ? 0 : (st.restPull ?? 0) * (1 - this.deadW)
     if (pull > 0) {
       const armPull = pull * (1 - this.attackW)
       for (const b of PULL_ARMS) this.bones[b].quaternion.slerp(this.q.identity(), armPull)
       for (const b of PULL_LEGS) this.bones[b].quaternion.slerp(this.q.identity(), pull * 0.6)
       this.rt.settleHips(pull)
     }
-    // the zombie pack's walk/run/idle as the base, faded out under attacks, flinches and falls
-    const lw = this.moves ? (st.loco ?? 0) * (1 - this.attackW) * (1 - this.hitW) * (1 - this.deadW) * (1 - this.comboW) : 0
-    this.locoW = lw
     if (this.moves && lw > 0.01) {
       const running = a.speed > (st.runAt ?? 3)
       this.runW += ((running ? 1 : 0) - this.runW) * ease(6, tdt)

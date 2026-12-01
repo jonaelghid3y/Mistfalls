@@ -13,7 +13,7 @@
  * Matching directions instead of raw rotations absorbs the different rest poses (their
  * T-pose vs our relaxed A-pose) and the chibi proportions. Hip height is scaled by leg length.
  */
-import { AnimationMixer, Object3D, PropertyBinding, Quaternion, Vector3, type AnimationClip, type Bone } from 'three'
+import { AnimationMixer, Matrix4, Object3D, PropertyBinding, Quaternion, Vector3, type AnimationClip, type Bone } from 'three'
 import { BONE_NAMES, type BoneName, type RigSpec } from './autoRig'
 
 interface MapEntry {
@@ -108,8 +108,10 @@ export class Retargeter {
   /** Our leg length over the source's (scales the clip's body travel). */
   readonly legScale: number
   private readonly hipsRestLocal = new Vector3()
-  private readonly tq = new Quaternion()
   private readonly tv = new Vector3()
+  private readonly ts = new Vector3()
+  private readonly rootInv = new Quaternion()
+  private readonly wq = new Quaternion()
 
   constructor(
     private readonly srcRoot: Object3D,
@@ -185,6 +187,12 @@ export class Retargeter {
     this.hipsRestLocal.copy(bones.hips.position)
   }
 
+  /** World rotation from an already-updated matrixWorld. */
+  private worldQ(o: Object3D, out: Quaternion) {
+    tm.copy(o.matrixWorld).decompose(this.tv, out, this.ts)
+    return out
+  }
+
   /** Ease the hips back toward their rest position (0..1), undoing the clip's crouch. */
   settleHips(k: number) {
     this.bones.hips.position.lerp(this.hipsRestLocal, k)
@@ -196,14 +204,16 @@ export class Retargeter {
 
   /** Copy the source skeleton's current pose onto our bones. */
   apply(): void {
+    // one pass over the source skeleton, then read each world rotation straight out of its
+    // matrix (getWorldQuaternion would walk and update the parent chain again for every bone)
     this.srcRoot.updateMatrixWorld(true)
-    const rootInv = this.srcRoot.getWorldQuaternion(this.tq).invert().clone()
+    const rootInv = this.worldQ(this.srcRoot, this.rootInv).invert()
     for (const b of this.order) {
       const m = this.map[b]
       const out = this.model[b]
       const so = m ? this.src.get(m.src) : undefined
       if (m && so) {
-        out.copy(rootInv).multiply(so.getWorldQuaternion(this.tq)).multiply(this.srcRestInv.get(m.src)!)
+        out.copy(rootInv).multiply(this.worldQ(so, this.wq)).multiply(this.srcRestInv.get(m.src)!)
         if (b === 'hand.R') this.handDelta.copy(out)
         out.multiply(this.align[b])
       } else {
@@ -216,11 +226,11 @@ export class Retargeter {
       else bone.quaternion.copy(out)
     }
     const slot = this.names.slot ? this.src.get(this.names.slot) : undefined
-    if (slot) this.handSlotR.copy(rootInv).multiply(slot.getWorldQuaternion(this.tq))
+    if (slot) this.handSlotR.copy(rootInv).multiply(this.worldQ(slot, this.wq))
     else if (this.slotRestFrom) this.handSlotR.copy(this.handDelta).multiply(this.slotRestFrom)
     const sh = this.src.get(this.names.hips)
     if (sh) {
-      sh.getWorldPosition(this.tv).sub(this.srcHipsRest).multiplyScalar(this.legScale)
+      this.tv.setFromMatrixPosition(sh.matrixWorld).sub(this.srcHipsRest).multiplyScalar(this.legScale)
       this.hipLift = this.tv.y
       this.bones.hips.position.copy(this.hipsRestLocal).add(this.tv.set(this.tv.x * 0.5, this.tv.y, this.tv.z * 0.5))
     }
@@ -228,6 +238,7 @@ export class Retargeter {
 }
 
 const IDENTITY = new Quaternion()
+const tm = new Matrix4()
 
 function depth(o: Object3D) {
   let d = 0
