@@ -37,6 +37,7 @@ import type { ZombieDef } from './zombieDefs'
 import { terrainHeight } from '../world/level'
 import { zombieSfx } from '../audio/sfx'
 import { bossState } from '../state/boss'
+import { escaping, mayRise, reportKill, respawnDelay, type Zone } from '../game/mission'
 
 let counter = 0
 
@@ -124,7 +125,8 @@ function glowTexture(): Texture {
 }
 const rockGeo = new DodecahedronGeometry(1, 0)
 const rockMat = new MeshStandardMaterial({ color: '#6c655e', roughness: 0.95, flatShading: true })
-const RESPAWN = 9
+/** It has to sink out of sight before it may come back. */
+const RESPAWN_MIN = 4.5
 const PIECE_LIFE = 6
 
 export function Zombie({
@@ -132,12 +134,15 @@ export function Zombie({
   spawn,
   rotY = 0,
   ambush = false,
+  zone,
 }: {
   def: ZombieDef
   spawn: [number, number, number]
   rotY?: number
   /** Waits until you're almost on top of it, then bursts out screaming (a jump scare). */
   ambush?: boolean
+  /** Which part of the mission it belongs to (counts kills, may come back, wakes when). */
+  zone?: Zone
 }) {
   const riseNear = ambush ? 3.6 : RISE_NEAR
   const riseTime = ambush ? RISE_TIME * 0.45 : RISE_TIME
@@ -367,6 +372,7 @@ export function Zombie({
           st.attackT = -1
           st.hitT = -1
           events.emit('enemyKilled', { id: st.id, type: def.kind, position: { x: st.pos.x, y: st.pos.y, z: st.pos.z } })
+          reportKill(zone, !!def.boss)
         }
       },
     })
@@ -376,7 +382,8 @@ export function Zombie({
 
   const respawn = () => {
     const rb = body.current
-    st.hp = def.hp
+    // while you run for it, what climbs back out is twice as hard to put down
+    st.hp = def.hp * (escaping() ? 2 : 1)
     st.deadT = -1
     st.downT = -1
     st.hitT = -1
@@ -449,7 +456,7 @@ export function Zombie({
     if (st.riseT === -2) {
       // buried: no body until it digs out
       if (rb.isEnabled()) rb.setEnabled(false)
-      if (dist < riseNear) {
+      if (dist < riseNear * (escaping() ? 1.6 : 1) && mayRise(zone)) {
         st.riseT = 0
         if (ambush || def.kind === 'brute') zombieSfx.scream(def.kind, t.x, t.z, ambush ? 1.3 : 1)
         else zombieSfx.groan(def.kind, t.x, t.z)
@@ -472,7 +479,9 @@ export function Zombie({
     } else if (st.deadT >= 0) {
       st.deadT += dt
       if (st.deadT > 4 && rb.isEnabled()) rb.setEnabled(false) // sinking: stop colliding
-      if (st.deadT > RESPAWN) respawn()
+      // the mission says whether (and how soon) it climbs back out
+      const rd = respawnDelay(zone)
+      if (rd >= 0 && st.deadT > Math.max(RESPAWN_MIN, rd)) respawn()
     } else if (st.air) {
       st.airT += dt
       if (st.airT > 0.15 && Math.abs(lv.y) < 0.4) {
@@ -708,7 +717,7 @@ export function Zombie({
         st.rockCd = R.cooldown * (0.8 + Math.random() * 0.4)
         st.cooldown = Math.max(st.cooldown, 0.6)
       }
-    } else if (dist < AGGRO && !st.off.has('head')) {
+    } else if (dist < (escaping() ? AGGRO * 2 : AGGRO) && !st.off.has('head')) {
       // shamble toward the player, turning slowly; swing when close
       const rage = def.enrage && st.hp < def.hp * def.enrage ? 1.45 : 1
       st.groanT -= dt
@@ -750,7 +759,8 @@ export function Zombie({
         const hunger = playerState.stun > 0 ? 1.45 : 1
         // they rush the gap, then lunge the last couple of metres
         const rush = dist > 5 ? 1.3 : dist < def.reach * 2.2 ? 1.5 : 1
-        const v = def.speed * surge * hunger * rush * rage
+        // (and they hunt you down faster on the way out)
+        const v = def.speed * surge * hunger * rush * rage * (escaping() ? 1.5 : 1)
         vx = Math.sin(st.facing) * v
         vz = Math.cos(st.facing) * v
       }

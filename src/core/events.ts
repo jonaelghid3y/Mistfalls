@@ -49,6 +49,8 @@ export interface GameEvents {
   shockRing: { position: Vec3Like; radius: number; life: number; inward?: boolean }
   /** A building was cut in half. */
   structureSplit: { id: string; position: Vec3Like }
+  /** The mini mission moved on to a new stage. */
+  mission: { stage: string }
 }
 
 export type EventName = keyof GameEvents

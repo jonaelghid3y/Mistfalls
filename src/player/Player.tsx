@@ -44,6 +44,8 @@ import { playerState } from './playerState'
 import { PlaceholderBody, type BodyAnim } from './PlaceholderBody'
 import { StaminaRing } from './StaminaRing'
 import { UltAura } from './UltAura'
+import { mission, tickMission } from '../game/mission'
+import { terrainHeight } from '../world/level'
 
 const PLAYER_ID = 'player'
 const DEG = Math.PI / 180
@@ -309,6 +311,7 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
     }
     const m = def.movement
     tickCooldowns(dt)
+    if (s.mode !== 'dead') tickMission(dt, s.pos.x, s.pos.z)
     s.ghost = false
 
     // ---- intent ----
@@ -343,14 +346,16 @@ export function Player({ def = WANDERER, spawn = [0, 0, 0], spawnFacing = Math.P
       s.vel.x -= s.vel.x * k
       s.vel.z -= s.vel.z * k
       if (playerState.revive) {
-        // back to the jetty, whole again
+        // back at the last checkpoint (or the jetty), whole again
         playerState.revive = false
         playerState.dead = -1
         playerState.health = playerState.healthMax
         playerState.hurtT = 99
         s.mode = 'move'
-        s.pos.copy(s.spawn)
-        s.prev.copy(s.spawn)
+        const cp = mission.checkpoint
+        if (cp) s.pos.set(cp[0], terrainHeight(cp[0], cp[1]) + centerY + 0.3, cp[1])
+        else s.pos.copy(s.spawn)
+        s.prev.copy(s.pos)
         s.vel.set(0, 0, 0)
         s.vy = 0
       }

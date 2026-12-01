@@ -33,6 +33,8 @@ import { SkillBar } from '../ui/SkillBar'
 import { Hud } from '../ui/Hud'
 import { BossBar } from '../ui/BossBar'
 import { GameOver } from '../ui/GameOver'
+import { MissionHud } from '../ui/MissionHud'
+import { mission } from '../game/mission'
 import { playerState } from '../player/playerState'
 import { Minimap } from '../ui/Minimap'
 import { FlashLight, ScreenFX } from '../vfx/ScreenFX'
@@ -59,7 +61,7 @@ function Systems() {
     const onLockChange = () => {
       const { phase } = useGame.getState()
       // (not while the hero lies dead: the game-over screen has the mouse)
-      if (!document.pointerLockElement && phase === 'playing' && playerState.dead < 0) setPhase('paused')
+      if (!document.pointerLockElement && phase === 'playing' && playerState.dead < 0 && mission.stage !== 'won') setPhase('paused')
     }
     // P toggles pause. Read outside the fixed step, which does not run while paused.
     let raf = 0
@@ -185,6 +187,7 @@ export function App() {
       {phase === 'playing' && <Hud />}
       {phase === 'playing' && <BossBar />}
       {phase === 'playing' && <GameOver />}
+      {phase === 'playing' && <MissionHud />}
       {phase === 'playing' && LEVEL === 'village' && <Minimap />}
       <PlayOverlay />
       <LoadingScreen />

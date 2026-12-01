@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generatedAt": "2026-11-30T21:13:55.551Z",
-  "totalBytes": 26066940,
+  "totalBytes": 26087529,
   "assets": [
     {
       "url": "/assets/anims/kaykit_humanoid.glb",
@@ -237,6 +237,11 @@
       "url": "/assets/textures/impostor_willow.png",
       "bytes": 368024,
       "kind": "texture"
+    },
+    {
+      "url": "/assets/audio/voice/hero_wrong.mp3",
+      "bytes": 20589,
+      "kind": "audio"
     }
   ]
 }

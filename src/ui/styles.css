@@ -643,3 +643,81 @@ canvas {
   from { opacity: 0; transform: scale(1.06); }
   to { opacity: 1; transform: none; }
 }
+
+/* ---- the mission: spoken line, stage banners, the way out ---- */
+.subtitle {
+  position: fixed;
+  left: 50%;
+  bottom: 21vh;
+  transform: translateX(-50%);
+  max-width: min(720px, 86vw);
+  text-align: center;
+  font: italic 500 clamp(16px, 2.1vw, 22px)/1.35 var(--font-body);
+  color: #f4ead8;
+  text-shadow: 0 0 10px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 1);
+  opacity: 0;
+  transition: opacity 0.6s;
+  pointer-events: none;
+  z-index: 12;
+}
+.mbanner {
+  position: fixed;
+  left: 50%;
+  top: 17vh;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  z-index: 12;
+  padding: 10px 46px 12px;
+  background: linear-gradient(90deg, transparent, rgba(12, 10, 8, 0.72) 22%, rgba(12, 10, 8, 0.72) 78%, transparent);
+  border-top: 1px solid rgba(214, 178, 110, 0.5);
+  border-bottom: 1px solid rgba(214, 178, 110, 0.5);
+  animation: mbanner 3.6s ease-out both;
+  white-space: nowrap;
+}
+.mbanner__head {
+  font-family: var(--font-title);
+  font-size: clamp(26px, 4.4vw, 46px);
+  letter-spacing: 0.12em;
+  color: #f0dcae;
+  text-shadow: 0 0 18px rgba(230, 170, 80, 0.55), 0 2px 3px rgba(0, 0, 0, 0.9);
+}
+.mbanner__text {
+  margin-top: 4px;
+  font: 600 clamp(12px, 1.4vw, 15px)/1.2 var(--font-body);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(236, 226, 206, 0.85);
+}
+.mbanner--alarm {
+  border-color: rgba(255, 80, 100, 0.75);
+  background: linear-gradient(90deg, transparent, rgba(50, 4, 12, 0.8) 22%, rgba(50, 4, 12, 0.8) 78%, transparent);
+  animation: mbanner 3.6s ease-out both, mbanner-alarm 0.5s ease-in-out 6;
+}
+.mbanner--alarm .mbanner__head {
+  color: #ffd9de;
+  text-shadow: 0 0 22px rgba(255, 40, 70, 0.9), 0 2px 3px rgba(0, 0, 0, 0.9);
+}
+@keyframes mbanner {
+  0% { opacity: 0; letter-spacing: 0.4em; }
+  12% { opacity: 1; letter-spacing: 0.12em; }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes mbanner-alarm {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.6); }
+}
+.gameover--won {
+  background: radial-gradient(ellipse at 50% 50%, rgba(10, 14, 22, 0.35) 0%, rgba(4, 6, 10, 0.88) 80%);
+}
+.gameover--won .gameover__title {
+  color: #f3e6c4;
+  text-shadow: 0 0 28px rgba(230, 180, 90, 0.7), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+.gameover--won .gameover__btn {
+  background: rgba(90, 66, 24, 0.6);
+  border-color: rgba(240, 200, 120, 0.6);
+  box-shadow: 0 0 24px rgba(230, 170, 80, 0.35);
+}

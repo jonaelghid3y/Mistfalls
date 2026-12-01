@@ -47,7 +47,10 @@ export function unlockAudio(): void {
 const SAMPLE_NAMES = ['scream', 'screech', 'king', 'roar', 'bite', 'groan1', 'groan2', 'groan3'] as const
 /** Jonael's sword sounds (public/assets/audio/sword). */
 const SWORD_NAMES = ['swing_light', 'swing_heavy', 'swing_slash', 'swing_big', 'hit', 'hit_heavy', 'hit_metal'] as const
-type SampleName = (typeof SAMPLE_NAMES)[number] | (typeof SWORD_NAMES)[number]
+/** Spoken lines in the made-up tongue (public/assets/audio/voice). */
+const VOICE_NAMES = ['hero_wrong'] as const
+export type VoiceLine = (typeof VOICE_NAMES)[number]
+type SampleName = (typeof SAMPLE_NAMES)[number] | (typeof SWORD_NAMES)[number] | VoiceLine
 const samples = new Map<SampleName, AudioBuffer>()
 let samplesAsked = false
 function loadSamples(c: AudioContext) {
@@ -56,6 +59,7 @@ function loadSamples(c: AudioContext) {
   const all: Array<[SampleName, string]> = [
     ...SAMPLE_NAMES.map((n): [SampleName, string] => [n, `/assets/audio/zombie/${n}.mp3`]),
     ...SWORD_NAMES.map((n): [SampleName, string] => [n, `/assets/audio/sword/${n}.mp3`]),
+    ...VOICE_NAMES.map((n): [SampleName, string] => [n, `/assets/audio/voice/${n}.mp3`]),
   ]
   for (const [n, url] of all)
     fetch(pub(url))
@@ -207,6 +211,19 @@ export const sfx = {
     const c = ac()
     if (!c) return
     noise(c, c.currentTime, big ? 0.24 : 0.16, 400, 1400, 1.1, big ? 0.35 : 0.25, 'bandpass', master!, 0.04)
+  },
+  /** A spoken line, close and dry-ish (the hero's own voice, not out in the world). */
+  say(line: VoiceLine) {
+    const c = ac()
+    if (!c) return
+    sample(c, line, listener.x, listener.z, { gain: 1, vary: 0 })
+  },
+  /** From the tower when the boss falls: a shriek higher and thinner than any of them. */
+  towerScream(x: number, z: number) {
+    const c = ac()
+    if (!c) return
+    sample(c, 'screech', x, z, { gain: 1.3, rate: 1.35, vary: 0, reach: 60, dur: 3, fade: 1 })
+    sample(c, 'scream', x, z, { gain: 0.8, rate: 1.55, vary: 0, reach: 60, dur: 2.6, fade: 1, offset: 0.1 })
   },
   /** The ultimate is charged: a rising shimmer and a low hum, once. */
   ultReady() {

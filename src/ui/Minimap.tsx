@@ -9,17 +9,11 @@ import { useEffect, useRef } from 'react'
 import { playerState } from '../player/playerState'
 import { cameraState } from '../camera/cameraState'
 import { BOUNDS, LANDMARKS, STREETS, inWater, riverAt, walkDist } from '../world/level'
+import { objectiveText, stageDef } from '../game/mission'
 
 const PPM = 2 // base map pixels per metre
 const SIZE = 172 // on-screen diameter, CSS px
 const SCALE = 2.4 // on-screen px per metre (shows ~70 m across)
-
-/** The way through the level, one goal at a time. */
-const GOALS: Array<{ x: number; z: number; text: string; reach: number }> = [
-  { x: 0, z: 24, text: 'Follow the forest path to the village', reach: 6 },
-  { x: 0, z: -4, text: 'Find the village square', reach: 6 },
-  { x: 0, z: -45, text: 'Go north to the clock tower', reach: 9 },
-]
 
 let baseCache: HTMLCanvasElement | null = null
 function baseMap(): HTMLCanvasElement {
@@ -89,8 +83,6 @@ export function Minimap() {
     const dpr = Math.min(2, window.devicePixelRatio || 1)
     cv.width = cv.height = SIZE * dpr
     const g = cv.getContext('2d')!
-    let goal = 0
-    let placed = false // the hero sits at the origin until the level places them
     let raf = 0
     let base: HTMLCanvasElement | null = null
     // build the base map after the first frames so it never stalls the start
@@ -110,12 +102,11 @@ export function Minimap() {
       const sx = (x: number, z: number) => c + S * ((x - px) * rx + (z - pz) * rz)
       const sy = (x: number, z: number) => c - S * ((x - px) * fx + (z - pz) * fz)
 
-      // advance the goal when reached
-      placed ||= px !== 0 || pz !== 0
-      // (the way runs north, so walking past a goal counts as reaching it too)
-      for (let G = GOALS[goal]!; placed && goal < GOALS.length - 1 && (Math.hypot(G.x - px, G.z - pz) < G.reach || pz < G.z - 4); G = GOALS[goal]!) goal++
-      const cur = GOALS[goal]!
-      if (label.current && label.current.textContent !== cur.text) label.current.textContent = cur.text
+      // the mission says where to go next and what to do
+      const sd = stageDef()
+      const cur = { x: sd.goal[0], z: sd.goal[1] }
+      const text = objectiveText()
+      if (label.current && label.current.textContent !== text) label.current.textContent = text
 
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
       g.clearRect(0, 0, SIZE, SIZE)
