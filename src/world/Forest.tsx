@@ -32,6 +32,8 @@ import { WALL_GROUPS } from './groups'
 import { pub } from '../core/paths'
 import { KITS, addWindowGlow, useKit } from './kit'
 import { BOUNDS, BRIDGE, JETTY, LANDMARKS, cliffZ, inWater, onDeck, rng, terrainHeight, walkDist, riverAt } from './level'
+import { MOON_OFFSET, SHADOW_ONLY_LAYER } from './Atmosphere'
+import { playerState } from '../player/playerState'
 
 type Kind = 'fir' | 'oak' | 'dead' | 'birch' | 'willow' | 'rock'
 /** Tripo tree kit piece per kind. */
@@ -244,6 +246,12 @@ const BILLBOARD = /* glsl */ `vec3 ip = vec3(instanceMatrix[3][0], instanceMatri
   vec4 mvPosition = viewMatrix * vec4(world, 1.0);
   gl_Position = projectionMatrix * mvPosition;`
 
+const MOON_XZ = new Vector3(MOON_OFFSET.x, 0, MOON_OFFSET.z).normalize()
+const SHADOW_BILLBOARD = BILLBOARD.replace(
+  'vec2 tc = normalize(cameraPosition.xz - ip.xz + 1e-4);',
+  `vec2 tc = vec2(${MOON_XZ.x.toFixed(5)}, ${MOON_XZ.z.toFixed(5)});`,
+)
+
 function impostor(kind: Exclude<Kind, 'rock'>, heightUnits: number) {
   const tex = new TextureLoader().load(pub(`/assets/textures/impostor_${kind}.png`))
   tex.colorSpace = SRGBColorSpace
@@ -273,7 +281,14 @@ function impostor(kind: Exclude<Kind, 'rock'>, heightUnits: number) {
     sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', BILLBOARD)
   }
   depth.customProgramCacheKey = () => 'impostor-depth'
-  return { geo, mat, depth }
+  // the shadow card: the same picture turned to face the moon, whatever the camera does, so
+  // a tree's shadow keeps one steady shape from every angle and at every distance
+  const shadowDepth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map: tex, alphaTest: 0.45 })
+  shadowDepth.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', SHADOW_BILLBOARD)
+  }
+  shadowDepth.customProgramCacheKey = () => 'impostor-shadow-depth'
+  return { geo, mat, depth, shadowDepth }
 }
 
 /**
@@ -353,11 +368,14 @@ export function ForestWalls() {
 /** Within this distance trees draw at full detail; beyond FAR they are left to the fog. */
 const NEAR = 12
 const FAR = 46
+/** Trees within this of the hero cast shadow cards (covers the moon's shadow square). */
+const SHADOW_R = 52
 
 interface KindSet {
   list: Placed[]
   near: InstancedMesh
   far: InstancedMesh
+  shadow: InstancedMesh
   scale: number
 }
 
@@ -383,15 +401,18 @@ export function ForestTrees() {
       const near = new InstancedMesh(piece.geometry, m, list.length)
       const imp = impostor(kind, piece.size.y)
       const far = new InstancedMesh(imp.geo, imp.mat, list.length)
-      far.customDepthMaterial = imp.depth
-      far.castShadow = true
-      for (const m of [near, far]) {
+      // every tree's shadow comes from its card on the shadow-only layer, near or far: the
+      // shadow doesn't change shape (or blink) when the tree itself swaps mesh for picture
+      const shadow = new InstancedMesh(imp.geo, imp.mat, list.length)
+      shadow.customDepthMaterial = imp.shadowDepth
+      shadow.castShadow = true
+      shadow.layers.set(SHADOW_ONLY_LAYER)
+      for (const m of [near, far, shadow]) {
         m.count = 0
         m.frustumCulled = false
         m.receiveShadow = true
       }
-      near.castShadow = true
-      sets.push({ list, near, far, scale: HEIGHT[kind] / piece.size.y })
+      sets.push({ list, near, far, shadow, scale: HEIGHT[kind] / piece.size.y })
     }
     // boulders stay simple code-built rocks
     const rockList = trees.filter((t) => t.kind === 'rock')
@@ -417,22 +438,31 @@ export function ForestTrees() {
     st.t = 0
     const cx = camera.position.x
     const cz = camera.position.z
+    const px = playerState.position.x
+    const pz = playerState.position.z
     for (const set of sets) {
       let n = 0
       let f = 0
+      let sh = 0
       for (const t of set.list) {
         const d = Math.hypot(t.x - cx, t.z - cz)
-        if (d > FAR) continue
+        // shadow cards around the hero (the moon's shadow square), drawn or not
+        const sd = Math.hypot(t.x - px, t.z - pz)
+        if (d > FAR && sd > SHADOW_R) continue
         st.q.setFromAxisAngle(st.up, t.rot)
         st.s.setScalar(set.scale * t.s)
         st.m.compose(st.p.set(t.x, t.y, t.z), st.q, st.s)
+        if (sd < SHADOW_R) set.shadow.setMatrixAt(sh++, st.m)
+        if (d > FAR) continue
         if (d < NEAR) set.near.setMatrixAt(n++, st.m)
         else set.far.setMatrixAt(f++, st.m)
       }
       set.near.count = n
       set.far.count = f
+      set.shadow.count = sh
       set.near.instanceMatrix.needsUpdate = true
       set.far.instanceMatrix.needsUpdate = true
+      set.shadow.instanceMatrix.needsUpdate = true
     }
   })
 
@@ -442,6 +472,7 @@ export function ForestTrees() {
         <group key={i}>
           <primitive object={s.near} />
           <primitive object={s.far} />
+          <primitive object={s.shadow} />
         </group>
       ))}
       <primitive object={rocks} />

@@ -6,7 +6,7 @@
 import { DuskEnvironment } from './DuskEnvironment'
 import { useFrame } from '@react-three/fiber'
 import { useRef } from 'react'
-import { Color, type DirectionalLight, type FogExp2 } from 'three'
+import { Color, Vector3, type DirectionalLight, type FogExp2 } from 'three'
 import { useThree } from '@react-three/fiber'
 import { lightning } from '../vfx/screenFx'
 import { playerState } from '../player/playerState'
@@ -16,9 +16,26 @@ const FOG_C = new Color(FOG)
 const STORM_C = new Color('#7f86c0')
 const NO_FOG = new URLSearchParams(window.location.search).has('nofog') // dev: layout shots
 
+/** Moonlight: high and cold from the north-west (offset from the lit point to the light). */
+export const MOON_OFFSET = new Vector3(-12, 24, -14)
+/** Half the width of the square the moon's shadow map covers, metres. */
+const SHADOW_HALF = 26
+const SHADOW_RES = 2048
+/** Layer of the things only the shadow pass draws (the trees' shadow cards). */
+export const SHADOW_ONLY_LAYER = 1
+
+// the shadow camera's own axes, fixed because the moon doesn't move
+const L_DIR = MOON_OFFSET.clone().negate().normalize()
+const L_RIGHT = new Vector3().crossVectors(L_DIR, new Vector3(0, 1, 0)).normalize()
+const L_UP = new Vector3().crossVectors(L_RIGHT, L_DIR).normalize()
+const TEXEL = (SHADOW_HALF * 2) / SHADOW_RES
+const tv = new Vector3()
+const tc = new Vector3()
+
 export function Atmosphere() {
   const sun = useRef<DirectionalLight>(null)
   const scene = useThree((st) => st.scene)
+  const camera = useThree((st) => st.camera)
   const storm = useRef({ next: 12 + Math.random() * 15, t: 99 })
   // keep the shadow camera centred on the player so the shadow map stays sharp
   useFrame((_, delta) => {
@@ -44,10 +61,20 @@ export function Atmosphere() {
     }
     const l = sun.current
     if (!l) return
+    // the shadow square sits a little ahead of the hero, where the camera looks, and moves
+    // in whole shadow-map texels: a map that slides by fractions of a texel makes every
+    // shadow edge crawl and flicker as you walk
     const p = playerState.position
-    // moonlight: high and cold from the north-west
-    l.position.set(p.x - 12, 24, p.z - 14)
-    l.target.position.set(p.x, 0, p.z)
+    camera.getWorldDirection(tc)
+    tc.y = 0
+    if (tc.lengthSq() > 1e-6) tc.normalize()
+    tv.set(p.x + tc.x * 8, 0, p.z + tc.z * 8)
+    const r = Math.round(tv.dot(L_RIGHT) / TEXEL) * TEXEL
+    const u = Math.round(tv.dot(L_UP) / TEXEL) * TEXEL
+    const f = tv.dot(L_DIR)
+    tv.copy(L_RIGHT).multiplyScalar(r).addScaledVector(L_UP, u).addScaledVector(L_DIR, f)
+    l.target.position.copy(tv)
+    l.position.copy(tv).add(MOON_OFFSET)
     l.target.updateMatrixWorld()
   })
   return (
@@ -57,15 +84,19 @@ export function Atmosphere() {
       <DuskEnvironment intensity={0.28} />
       <hemisphereLight args={['#4a5590', '#15131f', 0.5]} />
       <directionalLight
-        ref={sun}
+        ref={(l) => {
+          sun.current = l
+          // the shadow pass also draws the shadow-only layer (the trees' shadow cards)
+          l?.shadow.camera.layers.enable(SHADOW_ONLY_LAYER)
+        }}
         color="#a9bcff"
         intensity={1.25}
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-22}
-        shadow-camera-right={22}
-        shadow-camera-top={22}
-        shadow-camera-bottom={-22}
+        shadow-mapSize={[SHADOW_RES, SHADOW_RES]}
+        shadow-camera-left={-SHADOW_HALF}
+        shadow-camera-right={SHADOW_HALF}
+        shadow-camera-top={SHADOW_HALF}
+        shadow-camera-bottom={-SHADOW_HALF}
         shadow-camera-near={1}
         shadow-camera-far={60}
         shadow-bias={-0.0004}
