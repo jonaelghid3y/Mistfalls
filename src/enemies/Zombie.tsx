@@ -360,8 +360,10 @@ export function Zombie({
         }
         // face the blow a little (the heavy ones don't turn for a scratch)
         if (h.damage >= (def.poise ?? 0)) st.facing = Math.atan2(-h.dirX, -h.dirZ)
-        if (h.cut) {
-          const lethal = st.hp <= 0 || Math.random() < 0.4
+        // a cut can take a head clean off, but never the boss's while he still has life in him:
+        // his bar is the truth
+        if (h.cut && (!def.boss || st.hp <= 0)) {
+          const lethal = st.hp <= 0 || (!def.boss && Math.random() < 0.4)
           if (lethal && !st.off.has('head')) {
             sever('head', h.dirX, h.dirZ, 2 + k * 0.25)
             st.hp = Math.min(st.hp, 0)
@@ -376,6 +378,10 @@ export function Zombie({
           st.attackT = -1
           st.hitT = -1
           events.emit('enemyKilled', { id: st.id, type: def.kind, position: { x: st.pos.x, y: st.pos.y, z: st.pos.z } })
+          if (def.boss) {
+            zombieSfx.bossDeath(st.pos.x, st.pos.z)
+            addTrauma(0.7)
+          }
           reportKill(zone, !!def.boss)
         }
       },

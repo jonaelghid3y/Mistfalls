@@ -16,6 +16,7 @@ const SIZE = 172 // on-screen diameter, CSS px
 const SCALE = 2.4 // on-screen px per metre (shows ~70 m across)
 
 let baseCache: HTMLCanvasElement | null = null
+/** The map image, drawn once (and ahead of time from the title screen, see prepareMinimap). */
 function baseMap(): HTMLCanvasElement {
   if (baseCache) return baseCache
   const w = (BOUNDS.x1 - BOUNDS.x0) * PPM
@@ -212,4 +213,9 @@ export function Minimap() {
       <div ref={label} className="minimap-goal" />
     </div>
   )
+}
+
+/** Draw the base map ahead of time (it takes a moment), so starting the game doesn't stall. */
+export function prepareMinimap(): void {
+  baseMap()
 }

@@ -39,6 +39,23 @@ function ac(): AudioContext | null {
   return ctx
 }
 
+/** Before the first click: build the audio graph and fetch and decode every sample while the
+ * player is still reading the title screen, so starting the game doesn't stall on it. The
+ * context stays suspended (browsers allow that) until unlockAudio resumes it. */
+export function prepareAudio(): void {
+  if (!SOUND_ENABLED || ctx || typeof window === 'undefined') return
+  const C = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+  if (!C) return
+  ctx = new C()
+  master = ctx.createGain()
+  master.connect(ctx.destination)
+  const len = ctx.sampleRate * 1
+  noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate)
+  const d = noiseBuf.getChannelData(0)
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
+  loadSamples(ctx)
+}
+
 /** Call from a user gesture (click to play) so browsers allow audio. */
 export function unlockAudio(): void {
   const c = ac()
@@ -664,6 +681,22 @@ const GROANS = ['groan1', 'groan2', 'groan3'] as const
 export type ZombieVoice = 'boy' | 'knight' | 'brute'
 
 export const zombieSfx = {
+  /** The final boss dies: a huge, ragged death roar dragged down an octave, a shriek tearing
+   * through it, a deep boom and a long rumble rolling away through the reverb. */
+  bossDeath(x: number, z: number) {
+    const c = ac()
+    if (!c) return
+    const t = c.currentTime
+    const o = bus(c)
+    const send = c.createGain()
+    send.gain.value = 1
+    send.connect(reverb(c))
+    sample(c, 'king', x, z, { gain: 1.8, rate: 0.62, vary: 0, reach: 40, fade: 1.5 })
+    sample(c, 'roar', x, z, { gain: 1.5, rate: 0.55, vary: 0, reach: 40, dur: 3.2, fade: 1.2, at: 0.05 })
+    sample(c, 'scream', x, z, { gain: 0.7, rate: 0.75, vary: 0, reach: 40, dur: 2.6, fade: 1, at: 0.25 })
+    tone(c, t, 1.6, 70, 26, 0.9, 'sine', o)
+    noise(c, t + 0.1, 3.2, 500, 40, 0.4, 0.5, 'lowpass', send, 0.3)
+  },
   /** The bone-chilling one: rising out of the ground, the knight's charge cry, the ambush. */
   scream(kind: ZombieVoice, x: number, z: number, loud = 1) {
     const c = ac()
