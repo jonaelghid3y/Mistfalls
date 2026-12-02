@@ -78,9 +78,12 @@ export function MissionHud() {
       }
       if (st === 'escape') {
         // a shriek from the tower, higher and thinner than any of them: something worse is up there
-        sfx.towerScream(0, -60)
-        addTrauma(0.5)
-        flash(0.35, 0.6)
+        // after the boss's own death roar has rolled away
+        window.setTimeout(() => {
+          sfx.towerScream(0, -60)
+          addTrauma(0.5)
+          flash(0.35, 0.6)
+        }, 2600)
       }
       const head = BANNERS[st]
       if (head) setBanner({ head, text: STAGES[st].text, key: mission.version })

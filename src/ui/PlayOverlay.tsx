@@ -1,6 +1,8 @@
 import { input } from '../core/input'
 import { useGame } from '../state/game'
-import { unlockAudio } from '../audio/sfx'
+import { useEffect } from 'react'
+import { prepareAudio, unlockAudio } from '../audio/sfx'
+import { prepareMinimap } from './Minimap'
 
 const CONTROLS: Array<[string, string]> = [
   ['Mouse', 'Look'],
@@ -21,6 +23,15 @@ export function PlayOverlay() {
   const phase = useGame((s) => s.phase)
   const setPhase = useGame((s) => s.setPhase)
   const ready = useGame((s) => s.worldReady)
+  // while the title screen is up, do the work the first click used to stall on
+  useEffect(() => {
+    if (!ready) return
+    const id = window.setTimeout(() => {
+      prepareAudio()
+      prepareMinimap()
+    }, 200)
+    return () => window.clearTimeout(id)
+  }, [ready])
   if (phase !== 'title' && phase !== 'paused') return null
   if (phase === 'title' && !ready) return null
 
